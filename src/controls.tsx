@@ -1,5 +1,53 @@
 import plusIcon from "./plus.svg?raw";
 import minusIcon from "./minus.svg?raw";
+import type { ShapeType } from "./model/manifold";
+
+export const SHAPE_OPTIONS: Array<{ id: ShapeType; label: string }> = [
+  { id: "box", label: "方形盒" },
+  { id: "cylinder", label: "圆筒/环" },
+  { id: "cradle", label: "U型架" },
+  { id: "hook", label: "挂钩/托" },
+  { id: "rack", label: "多孔架" },
+];
+
+export const shapeSelector = (
+  initial: ShapeType,
+  onChange: (shape: ShapeType) => void,
+): {
+  wrapper: HTMLElement;
+  setActive: (shape: ShapeType) => void;
+} => {
+  const buttons = new Map<ShapeType, HTMLButtonElement>();
+
+  const wrapper = (
+    <div className="shape-selector" aria-label="Shape">
+      {SHAPE_OPTIONS.map((opt) => {
+        const btn = (
+          <button
+            type="button"
+            className={opt.id === initial ? "shape-btn active" : "shape-btn"}
+            aria-pressed={opt.id === initial ? "true" : "false"}
+          >
+            {opt.label}
+          </button>
+        ) as HTMLButtonElement;
+        btn.addEventListener("click", () => onChange(opt.id));
+        buttons.set(opt.id, btn);
+        return btn;
+      })}
+    </div>
+  ) as HTMLElement;
+
+  const setActive = (shape: ShapeType) => {
+    buttons.forEach((btn, id) => {
+      const isActive = id === shape;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  };
+
+  return { wrapper, setActive };
+};
 
 export const rangeControl = (
   id: string,
@@ -9,18 +57,22 @@ export const rangeControl = (
     max: string;
     sliderMin: string;
     sliderMax: string;
+    unit?: string;
   },
 ): {
   wrapper: HTMLElement;
+  label: HTMLLabelElement;
   range: HTMLInputElement;
   input: HTMLInputElement;
 } => {
+  const label = (<label htmlFor={id}>{opts.name}</label>) as HTMLLabelElement;
+
   const range = (
     <input
       type="range"
       id={`${id}-range`}
-      min={opts.min}
-      max={opts.max}
+      min={opts.sliderMin}
+      max={opts.sliderMax}
       aria-label={`${opts.name} slider`}
     />
   ) as HTMLInputElement;
@@ -30,43 +82,129 @@ export const rangeControl = (
       type="number"
       id={id}
       name={id}
-      min={opts.sliderMin}
-      max={opts.sliderMax}
+      min={opts.min}
+      max={opts.max}
       aria-label={opts.name}
     />
   ) as HTMLInputElement;
 
+  const valueBox = (
+    <div className="range-input-value" data-unit={opts.unit ?? "mm"}>
+      {input}
+    </div>
+  ) as HTMLElement;
+
   const wrapper = (
     <div className="range-input-wrapper">
-      <label htmlFor={id}>{opts.name}</label>
+      {label}
       {range}
-      <div className="range-input-value">{input}</div>
+      {valueBox}
     </div>
-  );
+  ) as HTMLElement;
 
-  return { wrapper, range, input };
+  return { wrapper, label, range, input };
 };
 
 export const stepper = (
   id: string,
   opts: { min: string; max: string; label: string },
-) => (
-  <div className="stepper-input-wrapper">
-    <label htmlFor={id}>{opts.label}</label>
+) => {
+  const minus = (
     <button
       type="button"
       id={`${id}-minus`}
       innerHTML={minusIcon}
-      aria-label="Remove level"
+      aria-label={`Decrease ${opts.label}`}
     ></button>
-    <div className="stepper-input-value">
-      <input type="number" id={id} name={id} min={opts.min} max={opts.max} />
-    </div>
+  ) as HTMLButtonElement;
+
+  const plus = (
     <button
       type="button"
       id={`${id}-plus`}
       innerHTML={plusIcon}
-      aria-label="Add level"
+      aria-label={`Increase ${opts.label}`}
     ></button>
-  </div>
-);
+  ) as HTMLButtonElement;
+
+  const input = (
+    <input type="number" id={id} name={id} min={opts.min} max={opts.max} />
+  ) as HTMLInputElement;
+
+  const wrapper = (
+    <div className="stepper-input-wrapper">
+      <label htmlFor={id}>{opts.label}</label>
+      {minus}
+      <div className="stepper-input-value">{input}</div>
+      {plus}
+    </div>
+  ) as HTMLElement;
+
+  return { wrapper, input, plus, minus };
+};
+
+export type ViewPreset = "front" | "back" | "bottom";
+
+export const viewBar = (
+  initial: ViewPreset,
+  onSelect: (view: ViewPreset) => void,
+): {
+  wrapper: HTMLElement;
+  setActive: (view: ViewPreset | null) => void;
+} => {
+  const opts: Array<{ id: ViewPreset; label: string }> = [
+    { id: "front", label: "正面" },
+    { id: "back", label: "背面卡扣" },
+    { id: "bottom", label: "底面" },
+  ];
+  const buttons = new Map<ViewPreset, HTMLButtonElement>();
+
+  const wrapper = (
+    <div className="view-controls" aria-label="View angle">
+      {opts.map((opt) => {
+        const btn = (
+          <button
+            type="button"
+            className={opt.id === initial ? "view-btn active" : "view-btn"}
+          >
+            {opt.label}
+          </button>
+        ) as HTMLButtonElement;
+        btn.addEventListener("click", () => onSelect(opt.id));
+        buttons.set(opt.id, btn);
+        return btn;
+      })}
+    </div>
+  ) as HTMLElement;
+
+  const setActive = (view: ViewPreset | null) => {
+    buttons.forEach((btn, id) => {
+      btn.classList.toggle("active", id === view);
+    });
+  };
+
+  return { wrapper, setActive };
+};
+
+export const toggleControl = (
+  id: string,
+  opts: { label: string; checked: boolean },
+): {
+  wrapper: HTMLElement;
+  input: HTMLInputElement;
+} => {
+  const input = (<input type="checkbox" id={id} />) as HTMLInputElement;
+  input.checked = opts.checked;
+
+  const wrapper = (
+    <div className="toggle-input-wrapper">
+      <label htmlFor={id}>{opts.label}</label>
+      <label className="toggle-switch">
+        {input}
+        <span className="toggle-slider"></span>
+      </label>
+    </div>
+  ) as HTMLElement;
+
+  return { wrapper, input };
+};

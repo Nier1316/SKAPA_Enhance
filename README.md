@@ -1,56 +1,58 @@
-# SKÅPA
+# SKÅPA — 宜家 SKÅDIS 洞洞板多形状 3D 打印支架生成器
 
-**3D printable models for IKEA SKÅDIS**
+基于浏览器端实时布尔建模（Manifold + Three.js）的 **宜家 SKÅDIS（斯考迪斯）洞洞板** 参数化 3D 模型生成器。无需安装 CAD 软件，在网页中调节尺寸即可实时预览并导出可直接切片的 `.3MF` 文件，所有生成模型均针对 **免支撑（No Supports）** FDM 3D 打印结构进行了优化。
 
-<br/>
-<br/>
-<p align="center"><img width="300" alt="part animation" src="https://github.com/user-attachments/assets/bc1bfe6e-2d24-4042-95d5-efc531b7d486"></p>
+> 本项目基于 [nmattia/skapa](https://github.com/nmattia/skapa) 扩展开发，新增多形状支架建模、双向尺寸约束联动、实时参数响应与多视角预览。
 
-<p align="center"><a href="https://skapa.build">🔗 https://skapa.build</a></p>
+---
 
-<br/>
-<br/>
+## 支持的 5 种支架与收纳形状
 
-[SKÅPA](https://skapa.build) (or simply, `skapa`) is a tool that generates 3d models compatible with IKEA's [SKÅDIS](https://www.ikea.com/ch/en/cat/skadis-series-37813/) pegboards.
+| 形状 | 适用场景 | 可调参数 |
+| :--- | :--- | :--- |
+| **方形盒（Box）** | 零件盒、桌面杂物盒、长柄工具筒 | 层数（卡扣排数）、内宽、内深、内部分隔数（0~4 格）、底部通孔 |
+| **圆筒 / 圆环（Cylinder）** | 笔筒、喷雾罐架、水杯架、圆环工具架 | 层数、内径、底部通孔（开启后变为圆环支架，背面自动平滑过渡贴合挂扣） |
+| **U 型开口架（U-Cradle）** | 手机、充电宝、遥控器、路由器、游戏手柄架 | 层数、内宽、内深、前开口宽度比例（25%~100%）、底部通孔（方便穿充电线） |
+| **挂钩 / L 型托架（Hook）** | 耳机架、剪刀挂钩、胶带架、线材挂架、层板托 | 层数、宽度（窄为挂钩，宽为托架）、伸出长度、前挡高度（带内角 45° 加强筋） |
+| **多孔排架（Tool Rack）** | 螺丝刀架、画笔/刷子架、内六角扳手与批头架 | 层数、宽度、深度、孔数（1~8 孔）、孔径（6~35mm，尺寸与孔径双向自动防干涉联动） |
 
+### 预览交互特性
+* **三视角一键切换**：支持 **正面**、**背面卡扣**、**底面** 一键平滑切换，也可直接在画布上点击翻转或横向拖动旋转模型。
+* **智能视角联动**：切换至 U 型架 / 挂钩 / 多孔架时自动转向正面特征；切换「底部通孔」时自动仰视底面，直观确认通孔状态。
+* **实时输入同步**：滑块拖动、步进按钮（`+`/`-`）与数字框键盘输入均实时更新 3D 预览与 `.3MF` 下载文件。
 
-The models can be customized and downloaded, and are meant to be then sliced and 3D printed (see [Printables page](https://www.printables.com/model/1133217-skapa-parametric-app-for-ikea-skadis-pegboard)).
+---
 
-SKÅPA is a **passion project**, not a commercial product of any kind! To learn about how it works and how it was built, read [this](https://nmattia.com/posts/2025-03-24-skapa-intro/).
+## 本地运行与构建
 
-### The name SKÅPA
+环境要求：Node.js 18+
 
-The name SKAPA comes from the Swedish word for "create" or "make" (I was told), reflecting the app's purpose: allowing users to design and generate custom 3D-printable parts and boxes for IKEA SKÅDIS pegboards. 
+```bash
+# 安装依赖
+npm install
 
-### Technology
+# 启动本地开发服务器（默认 http://localhost:5173/）
+npm run dev
 
-The tool runs as a webapp, built with vanillajs, using [ThreeJS](https://threejs.org) and [vitejs](https://vite.dev). The models are generated using [manifold](https://github.com/elalish/manifold) and have a custom rendering pipeline to render outlines, aiming to look like an orthographic version of an IKEA manual.
-
-## Using SKÅPA
-
-### Print the models
-
-Anyone with a 3D printer can download and print the physical parts.
-
-1. Go to https://skapa.build,
-1. Tweak the model to your liking,
-1. Hit download and open the model in your favorite slicer,
-1. Slice with 0.2mm layer height and no support material.
-
-For more info, see the [Printables page](https://www.printables.com/model/1133217-skapa-parametric-app-for-ikea-skadis-pegboard).
-
-### Build the app
-
-The app uses [vitejs](https://vite.dev).
-
-```
-npm run dev # for development
-npm run build # for production build
+# 类型检查与生产构建（输出至 dist/）
+npm run build
 ```
 
-## Roadmap
+---
 
-The roadmap is not set in stone and is mostly a list of ideas I've had to extend SKÅPA.
+## 3D 打印切片建议
 
-* Go beyond SKÅDIS pegboards and add 3d-printable accessories for more IKEA products
-* Advanced mode for customizable wall & bottom thickness
+1. **摆放方向**：导出 `.3MF` 默认底面贴合热床（`Z = 0`），直接切片即可，**无需开启支撑（Supports: None）**（多层 SKÅDIS 卡扣已内置 45° 免支撑倒角）。
+2. **推荐层高**：`0.2mm`（`0.2mm ~ 0.28mm` 均可）。
+3. **耗材与强度**：
+   * 普通收纳盒、笔筒使用 **PLA** 即可；
+   * 承重挂钩、耳机托架或经常拔插的工具排架建议使用 **PETG / PLA+ / ABS**，墙数（Wall Loops）建议设为 `3~4` 层。
+
+---
+
+## 技术栈与致谢
+
+* **几何布尔内核**：[manifold-3d](https://github.com/elalish/manifold)（WebAssembly CSG）
+* **渲染管线**：[Three.js](https://threejs.org/)（正交说明书风格描边后处理管线）
+* **3MF 导出**：[@jscadui/3mf-export](https://github.com/jscadui/jscadui) + [fflate](https://github.com/101arrowz/fflate)
+* **上游原作者**：[Nicolas Mattia — nmattia/skapa](https://github.com/nmattia/skapa)

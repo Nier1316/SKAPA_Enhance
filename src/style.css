@@ -110,7 +110,7 @@ canvas {
 
 #panel {
   display: flex;
-  max-height: 30em;
+  min-height: 30em;
   flex-direction: column;
   justify-content: space-between;
 }
@@ -154,25 +154,145 @@ footer {
   width: 100%;
 }
 
-/* mostly used for a11y-only elements like headings */
+.view-controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.5em;
+  margin-top: 1em;
+  position: relative;
+  z-index: 2;
+}
+
+.view-btn {
+  background: white;
+  color: black;
+  border: 1.5px solid black;
+  padding: 0.3em 0.8em;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.view-btn:hover {
+  background: #eeeeee;
+}
+
+.view-btn.active {
+  background: black;
+  color: white;
+}
+
+/* mostly used for a11y-only elements and hidden per-shape controls */
 .hidden {
-  display: none;
+  display: none !important;
 }
 
 /* CONTROLS */
+
+#controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5em;
+}
+
+/* Shape selector */
+.shape-selector {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.4em;
+}
+
+.shape-btn {
+  background: white;
+  color: black;
+  border: 2px solid black;
+  padding: 0.5em 0.25em;
+  font-size: 0.9em;
+  font-weight: bold;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.shape-btn:hover {
+  background: #eeeeee;
+}
+
+.shape-btn.active {
+  background: black;
+  color: white;
+}
+
+/* Toggle switch */
+.toggle-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+
+.toggle-input-wrapper > label:first-child {
+  min-width: 4em;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 2.8em;
+  height: 1.5em;
+  cursor: pointer;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-slider {
+  position: absolute;
+  inset: 0;
+  background-color: white;
+  border: 2px solid black;
+  border-radius: 999px;
+  transition: background-color 0.15s;
+}
+
+.toggle-slider::before {
+  content: "";
+  position: absolute;
+  height: 0.95em;
+  width: 0.95em;
+  left: 0.16em;
+  top: 0.14em;
+  background-color: black;
+  border-radius: 50%;
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
+}
+
+.toggle-switch input:checked + .toggle-slider {
+  background-color: black;
+}
+
+.toggle-switch input:checked + .toggle-slider::before {
+  transform: translateX(1.25em);
+  background-color: white;
+}
 
 /* range */
 .range-input-wrapper {
   display: flex;
   gap: 1em;
-}
-
-.range-input-wrapper + .range-input-wrapper {
-  padding-top: 2em;
+  align-items: center;
 }
 
 .range-input-wrapper label {
-  min-width: 3em;
+  min-width: 4em;
 }
 
 .range-input-wrapper input[type="number"]::selection {
@@ -336,9 +456,9 @@ footer {
   align-items: center;
 }
 
-/* "mm" */
+/* unit ("mm", "%", etc.) */
 .range-input-value::after {
-  content: "mm";
+  content: attr(data-unit);
 }
 
 /* Stepper */
@@ -367,10 +487,6 @@ footer {
   font-weight: bold;
 }
 
-.stepper-input-wrapper + .range-input-wrapper {
-  padding-top: 2em;
-}
-
 .stepper-input-wrapper {
   display: flex;
   gap: 1em;
@@ -378,7 +494,7 @@ footer {
 }
 
 .stepper-input-wrapper label {
-  min-width: 3em;
+  min-width: 4em;
 }
 
 .stepper-input-wrapper button {

@@ -3,76 +3,234 @@ import "./style.css";
 import * as THREE from "three";
 import { Renderer } from "./rendering/renderer";
 
-import { CLIP_HEIGHT, box } from "./model/manifold";
+import {
+  CLIP_HEIGHT,
+  buildModel,
+  type ModelParams,
+  type ShapeType,
+} from "./model/manifold";
 import { mesh2geometry } from "./model/export";
 import { TMFLoader } from "./model/load";
 import { Animate, immediate } from "./animate";
 
-import { Dyn } from "twrl";
+import {
+  rangeControl,
+  shapeSelector,
+  stepper,
+  toggleControl,
+  viewBar,
+  type ViewPreset,
+} from "./controls";
 
-import { rangeControl, stepper } from "./controls";
+/// REACTIVE STATE (updates .latest BEFORE notifying listeners)
+
+class State<T> {
+  public latest: T;
+  private listeners: Array<(val: T) => void> = [];
+
+  constructor(initial: T) {
+    this.latest = initial;
+  }
+
+  addListener(fn: (val: T) => void): void {
+    this.listeners.push(fn);
+    fn(this.latest);
+  }
+
+  send(next: T): void {
+    if (Object.is(this.latest, next)) {
+      return;
+    }
+    this.latest = next;
+    for (const fn of this.listeners) {
+      fn(next);
+    }
+  }
+
+  update(updater: (prev: T) => T): void {
+    this.send(updater(this.latest));
+  }
+
+  map<U>(mapper: (val: T) => U): State<U> {
+    const derived = new State<U>(mapper(this.latest));
+    this.addListener((val) => {
+      derived.send(mapper(val));
+    });
+    return derived;
+  }
+
+  static watch(
+    states: ReadonlyArray<{ addListener: (fn: () => void) => void }>,
+    fn: () => void,
+  ): void {
+    let initialized = false;
+    for (const s of states) {
+      s.addListener(() => {
+        if (initialized) fn();
+      });
+    }
+    initialized = true;
+    fn();
+  }
+}
 
 /// CONSTANTS
 
 // Align axes with 3D printer
 THREE.Object3D.DEFAULT_UP = new THREE.Vector3(0, 0, 1);
 
-const DIMENSIONS = [
+const ANIMATED_DIMS = [
   "height",
   "width",
   "depth",
   "radius",
   "wall",
   "bottom",
+  "slotPercent",
+  "lipHeight",
+  "holeDiameter",
 ] as const;
 
-// constants, all in outer dimensions (when applicable)
+const TOP_CAMERA_Z = 230;
+const BOTTOM_CAMERA_Z = -230;
 
-// actual constants
 const START_RADIUS = 6;
 const START_WALL = 2;
 const START_BOTTOM = 3;
 
-const START_HEIGHT = 52; /* calculated manually from START_LEVELS */
 const START_LEVELS = 2;
 const MIN_LEVELS = 1;
 const MAX_LEVELS = 5;
+const START_HEIGHT =
+  START_LEVELS * CLIP_HEIGHT + (START_LEVELS - 1) * (40 - CLIP_HEIGHT);
 
 const START_WIDTH = 80;
-const MIN_WIDTH = 10 + 2 * START_RADIUS;
-const MAX_WIDTH = 204; /* somewhat arbitrary */
+const MIN_WIDTH = 16;
+const MAX_WIDTH = 304;
 
 const START_DEPTH = 60;
-const MIN_DEPTH = 20;
-const MAX_DEPTH = 204; /* somewhat arbitrary */
+const MIN_DEPTH = 16;
+const MAX_DEPTH = 204;
+
+const START_DIVIDERS = 0;
+const MIN_DIVIDERS = 0;
+const MAX_DIVIDERS = 4;
+
+const START_SLOT_PERCENT = 60;
+const MIN_SLOT_PERCENT = 25;
+const MAX_SLOT_PERCENT = 100;
+
+const START_LIP_HEIGHT = 14;
+const MIN_LIP_HEIGHT = 4;
+const MAX_LIP_HEIGHT = 45;
+
+const START_HOLE_COUNT = 4;
+const MIN_HOLE_COUNT = 1;
+const MAX_HOLE_COUNT = 8;
+
+const START_HOLE_DIAMETER = 12;
+const MIN_HOLE_DIAMETER = 6;
+const MAX_HOLE_DIAMETER = 35;
 
 /// STATE
 
-// Dimensions of the model (outer, where applicable).
-// These are the dimensions of the 3MF file, as well as
-// the _target_ dimensions for the animations, though may
-// be (ephemerally) different from the animation values.
-
-const levels = new Dyn(START_LEVELS); /* number of clip levels */
+const shape = new State<ShapeType>("box");
+const levels = new State(START_LEVELS);
+const openBottom = new State(false);
+const dividers = new State(START_DIVIDERS);
+const holeCount = new State(START_HOLE_COUNT);
 
 const modelDimensions = {
   height: levels.map((x) => x * CLIP_HEIGHT + (x - 1) * (40 - CLIP_HEIGHT)),
-  width: new Dyn(START_WIDTH),
-  depth: new Dyn(START_DEPTH),
-  radius: new Dyn(START_RADIUS),
-  wall: new Dyn(START_WALL),
-  bottom: new Dyn(START_BOTTOM),
+  width: new State(START_WIDTH),
+  depth: new State(START_DEPTH),
+  radius: new State(START_RADIUS),
+  wall: new State(START_WALL),
+  bottom: new State(START_BOTTOM),
+  slotPercent: new State(START_SLOT_PERCENT),
+  lipHeight: new State(START_LIP_HEIGHT),
+  holeDiameter: new State(START_HOLE_DIAMETER),
 };
 
-const innerWidth = Dyn.sequence([
-  modelDimensions.wall,
-  modelDimensions.width,
-] as const).map(([wall, width]) => width - 2 * wall);
+const innerWidth = new State(START_WIDTH - 2 * START_WALL);
+State.watch([modelDimensions.wall, modelDimensions.width], () => {
+  innerWidth.send(
+    modelDimensions.width.latest - 2 * modelDimensions.wall.latest,
+  );
+});
 
-const innerDepth = Dyn.sequence([
-  modelDimensions.wall,
-  modelDimensions.depth,
-] as const).map(([wall, depth]) => depth - 2 * wall);
+const innerDepth = new State(START_DEPTH - 2 * START_WALL);
+State.watch([modelDimensions.wall, modelDimensions.depth], () => {
+  innerDepth.send(
+    modelDimensions.depth.latest - 2 * modelDimensions.wall.latest,
+  );
+});
+
+// Rack constraint helpers (match manifold.ts toolRack math)
+function rackMinOuterWidth(count: number, dia: number): number {
+  return count * dia + (count - 1) * 4 + 14;
+}
+
+function rackMinOuterDepth(dia: number): number {
+  return dia + 10 + 2 * modelDimensions.wall.latest;
+}
+
+let reconcilingRack = false;
+function reconcileRackFromHoles(): void {
+  if (shape.latest !== "rack" || reconcilingRack) return;
+  reconcilingRack = true;
+  try {
+    const count = holeCount.latest;
+    const maxAllowedDia = Math.min(
+      MAX_HOLE_DIAMETER,
+      Math.floor((MAX_WIDTH - 14 - (count - 1) * 4) / count),
+    );
+    if (modelDimensions.holeDiameter.latest > maxAllowedDia) {
+      modelDimensions.holeDiameter.send(
+        Math.max(MIN_HOLE_DIAMETER, maxAllowedDia),
+      );
+    }
+    const dia = modelDimensions.holeDiameter.latest;
+    const reqW = rackMinOuterWidth(count, dia);
+    const reqD = rackMinOuterDepth(dia);
+    if (modelDimensions.width.latest < reqW) {
+      modelDimensions.width.send(Math.min(MAX_WIDTH, reqW));
+    }
+    if (modelDimensions.depth.latest < reqD) {
+      modelDimensions.depth.send(Math.min(MAX_DEPTH, reqD));
+    }
+  } finally {
+    reconcilingRack = false;
+  }
+}
+
+function reconcileRackFromSize(): void {
+  if (shape.latest !== "rack" || reconcilingRack) return;
+  reconcilingRack = true;
+  try {
+    const count = holeCount.latest;
+    const absMinW = rackMinOuterWidth(count, MIN_HOLE_DIAMETER);
+    const absMinD = rackMinOuterDepth(MIN_HOLE_DIAMETER);
+    if (modelDimensions.width.latest < absMinW) {
+      modelDimensions.width.send(absMinW);
+    }
+    if (modelDimensions.depth.latest < absMinD) {
+      modelDimensions.depth.send(absMinD);
+    }
+    const maxDiaW = Math.floor(
+      (modelDimensions.width.latest - 14 - (count - 1) * 4) / count,
+    );
+    const maxDiaD = Math.floor(
+      modelDimensions.depth.latest - 10 - 2 * modelDimensions.wall.latest,
+    );
+    const maxFitDia = Math.max(MIN_HOLE_DIAMETER, Math.min(maxDiaW, maxDiaD));
+    if (modelDimensions.holeDiameter.latest > maxFitDia) {
+      modelDimensions.holeDiameter.send(maxFitDia);
+    }
+  } finally {
+    reconcilingRack = false;
+  }
+}
 
 // Current state of part positioning
 type PartPositionStatic = Extract<PartPosition, { tag: "static" }>;
@@ -80,14 +238,14 @@ type PartPosition =
   | {
       tag: "static";
       position: -1 | 0 | 1;
-    } /* no current mouse interaction. -1 and +1 are different as they represent different ways of showing the back of the part (CW or CCW) */
+    }
   | {
       tag: "will-move";
       startRot: number;
       startPos: [number, number];
       clock: THREE.Clock;
       lastStatic: Extract<PartPosition, { tag: "static" }>;
-    } /* mouse was down but hasn't moved yet */
+    }
   | {
       tag: "moving";
       startRot: number;
@@ -95,48 +253,78 @@ type PartPosition =
       lastStatic: Extract<PartPosition, { tag: "static" }>;
       clock: THREE.Clock;
       x: number;
-    } /* mouse is moving */;
-const partPositioning = new Dyn<PartPosition>({ tag: "static", position: 0 });
+    };
+const partPositioning = new State<PartPosition>({ tag: "static", position: 0 });
+const targetCameraZ = new State<number>(TOP_CAMERA_Z);
 
 /// MODEL
 
 const tmfLoader = new TMFLoader();
+let modelLoadSeq = 0;
 
-// Reloads the model seen on page
-async function reloadModel(
-  height: number,
-  width: number,
-  depth: number,
-  radius: number,
-  wall: number,
-  bottom: number,
-) {
-  const model = await box(height, width, depth, radius, wall, bottom);
+async function reloadModel(params: ModelParams, seq: number): Promise<boolean> {
+  const model = await buildModel(params);
+  if (seq !== modelLoadSeq) {
+    return false;
+  }
   const geometry = mesh2geometry(model);
-  geometry.computeVertexNormals(); // Make sure the geometry has normals
+  geometry.computeVertexNormals();
+  mesh.geometry.dispose();
   mesh.geometry = geometry;
-  mesh.clear(); // Remove all children
+  mesh.clear();
+  return true;
 }
 
-// when target dimensions are changed, update the model to download
-Dyn.sequence([
-  modelDimensions.height,
-  modelDimensions.width,
-  modelDimensions.depth,
-  modelDimensions.radius,
-  modelDimensions.wall,
-  modelDimensions.bottom,
-] as const).addListener(([h, w, d, r, wa, bo]) => {
-  const filename = `skapa-${w}-${d}-${h}.3mf`;
-  tmfLoader.load(box(h, w, d, r, wa, bo), filename);
-});
+function currentTargetParams(): ModelParams {
+  return {
+    shape: shape.latest,
+    height: modelDimensions.height.latest,
+    width: modelDimensions.width.latest,
+    depth: modelDimensions.depth.latest,
+    radius: modelDimensions.radius.latest,
+    wall: modelDimensions.wall.latest,
+    bottom: modelDimensions.bottom.latest,
+    openBottom: openBottom.latest,
+    dividers: dividers.latest,
+    slotPercent: modelDimensions.slotPercent.latest,
+    lipHeight: modelDimensions.lipHeight.latest,
+    holeCount: holeCount.latest,
+    holeDiameter: modelDimensions.holeDiameter.latest,
+  };
+}
+
+function scheduleTmfUpdate() {
+  const p = currentTargetParams();
+  const filename =
+    p.shape === "cylinder"
+      ? `skapa-${p.shape}-d${Math.round(p.width)}-h${Math.round(p.height)}.3mf`
+      : `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+  tmfLoader.load(buildModel(p), filename);
+}
+
+State.watch(
+  [
+    shape,
+    modelDimensions.height,
+    modelDimensions.width,
+    modelDimensions.depth,
+    modelDimensions.radius,
+    modelDimensions.wall,
+    modelDimensions.bottom,
+    openBottom,
+    dividers,
+    modelDimensions.slotPercent,
+    modelDimensions.lipHeight,
+    holeCount,
+    modelDimensions.holeDiameter,
+  ],
+  scheduleTmfUpdate,
+);
 
 /// RENDER
 
-// Set to 'true' whenever the camera needs to be centered again
 let centerCameraNeeded = true;
 
-// The mesh, updated in place when the geometry needs to change
 const mesh: THREE.Mesh = new THREE.Mesh(
   new THREE.BoxGeometry(
     modelDimensions.width.latest,
@@ -146,10 +334,7 @@ const mesh: THREE.Mesh = new THREE.Mesh(
   new THREE.Material(),
 );
 
-// Center the camera around the mesh
 async function centerCamera() {
-  // Create a "world" matrix which only includes the part rotation (we don't use the actual
-  // world matrix to avoid rotation animation messing with the centering)
   const mat = new THREE.Matrix4();
   mat.makeRotationAxis(new THREE.Vector3(0, 0, 1), MESH_ROTATION_DELTA);
   renderer.centerCameraAround(mesh, mat);
@@ -163,10 +348,9 @@ const renderer = new Renderer(canvas, mesh);
 
 let reloadModelNeeded = true;
 
-// The animated rotation, between -1 and 1
 const rotation = new Animate(0);
+const cameraZ = new Animate(TOP_CAMERA_Z);
 
-/* Bound the number betweek lo & hi (modulo) */
 const bound = (v: number, [lo, hi]: [number, number]): number =>
   ((v - lo) % (hi - lo)) + lo;
 
@@ -174,19 +358,20 @@ partPositioning.addListener((val) => {
   if (val.tag === "static") {
     rotation.startAnimationTo(val.position);
   } else if (val.tag === "moving") {
-    /* the delta of width (between -1 and 1, so 2) per delta of (horizontal, CSS) pixel */
     const dwdx = 2 / renderer.canvasWidth;
     const v = (val.x - val.startPos[0]) * dwdx - val.startRot;
     rotation.startAnimationTo(bound(v, [-1, 1]), immediate);
   } else {
     val.tag satisfies "will-move";
-    /* not movement yet, so not need to move */
   }
+});
+
+targetCameraZ.addListener((z) => {
+  cameraZ.startAnimationTo(z);
 });
 
 /// ANIMATIONS
 
-// The animated dimensions
 const animations = {
   height: new Animate(START_HEIGHT),
   width: new Animate(START_WIDTH),
@@ -194,123 +379,463 @@ const animations = {
   radius: new Animate(START_RADIUS),
   wall: new Animate(START_WALL),
   bottom: new Animate(START_BOTTOM),
+  slotPercent: new Animate(START_SLOT_PERCENT),
+  lipHeight: new Animate(START_LIP_HEIGHT),
+  holeDiameter: new Animate(START_HOLE_DIAMETER),
 };
 
-DIMENSIONS.forEach((dim) =>
+ANIMATED_DIMS.forEach((dim) =>
   modelDimensions[dim].addListener((val) => {
     animations[dim].startAnimationTo(val);
   }),
 );
 
+// Discrete parameter changes trigger immediate model reload
+[shape, openBottom, dividers, holeCount].forEach((d) =>
+  d.addListener(() => {
+    reloadModelNeeded = true;
+  }),
+);
+
 /// DOM
 
-// Download button
-const link = document.querySelector("a")!;
-
+const link = document.querySelector("#download") as HTMLAnchorElement;
+const partSection = document.querySelector("#part") as HTMLDivElement;
 const controls = document.querySelector("#controls") as HTMLDivElement;
 
-const levelsControl = stepper("levels", {
-  label: "Levels",
+// View angle bar below 3D canvas
+const viewCtrl = viewBar("back", (preset: ViewPreset) => {
+  if (preset === "front") {
+    targetCameraZ.send(TOP_CAMERA_Z);
+    partPositioning.send({ tag: "static", position: 1 });
+  } else if (preset === "back") {
+    targetCameraZ.send(TOP_CAMERA_Z);
+    partPositioning.send({ tag: "static", position: 0 });
+  } else {
+    targetCameraZ.send(BOTTOM_CAMERA_Z);
+  }
+});
+partSection.append(viewCtrl.wrapper);
+
+State.watch([partPositioning, targetCameraZ], () => {
+  if (targetCameraZ.latest < 0) {
+    viewCtrl.setActive("bottom");
+    return;
+  }
+  const pos = partPositioning.latest;
+  if (pos.tag === "static") {
+    viewCtrl.setActive(pos.position === 0 ? "back" : "front");
+  } else {
+    viewCtrl.setActive(null);
+  }
+});
+
+// 1. Shape selector
+const shapeCtrl = shapeSelector(shape.latest, (next) => {
+  shape.send(next);
+
+  // Auto-orient camera so key features of the selected shape face the user
+  if (next === "cradle" || next === "hook" || next === "rack") {
+    targetCameraZ.send(TOP_CAMERA_Z);
+    partPositioning.send({ tag: "static", position: 1 });
+  } else if (targetCameraZ.latest < 0 && !openBottom.latest) {
+    targetCameraZ.send(TOP_CAMERA_Z);
+  }
+
+  // Apply sensible default proportions when switching into specialized shapes
+  if (next === "hook") {
+    if (modelDimensions.width.latest > 60) modelDimensions.width.send(24);
+    if (modelDimensions.depth.latest > 60) modelDimensions.depth.send(40);
+  } else if (next === "cylinder") {
+    if (
+      modelDimensions.width.latest < 30 ||
+      modelDimensions.width.latest > 120
+    ) {
+      modelDimensions.width.send(56);
+    }
+  } else if (next === "rack") {
+    if (modelDimensions.width.latest < 70) modelDimensions.width.send(100);
+    if (modelDimensions.depth.latest > 50) modelDimensions.depth.send(34);
+    reconcileRackFromHoles();
+  } else {
+    if (modelDimensions.width.latest < 40) modelDimensions.width.send(80);
+    if (modelDimensions.depth.latest < 30) modelDimensions.depth.send(60);
+  }
+});
+controls.append(shapeCtrl.wrapper);
+
+// 2. Levels stepper
+const levelsCtrl = stepper("levels", {
+  label: "层数",
   min: String(MIN_LEVELS),
   max: String(MAX_LEVELS),
 });
-controls.append(levelsControl);
+controls.append(levelsCtrl.wrapper);
 
-const widthControl = rangeControl("width", {
-  name: "Width",
-  min: String(MIN_WIDTH - 2 * START_WALL /* convert from outer to inner */),
+// 3. Width / Diameter slider
+const widthCtrl = rangeControl("width", {
+  name: "内宽",
+  min: String(MIN_WIDTH - 2 * START_WALL),
   max: String(MAX_WIDTH - 2 * START_WALL),
   sliderMin: String(MIN_WIDTH - 2 * START_WALL),
-  sliderMax: "100",
+  sliderMax: "200",
 });
-controls.append(widthControl.wrapper);
+controls.append(widthCtrl.wrapper);
 
-const depthControl = rangeControl("depth", {
-  name: "Depth",
-  min: String(MIN_DEPTH - 2 * START_WALL /* convert from outer to inner */),
+// 4. Depth / Reach slider
+const depthCtrl = rangeControl("depth", {
+  name: "内深",
+  min: String(MIN_DEPTH - 2 * START_WALL),
   max: String(MAX_DEPTH - 2 * START_WALL),
   sliderMin: String(MIN_DEPTH - 2 * START_WALL),
-  sliderMax: "100",
+  sliderMax: "140",
 });
-controls.append(depthControl.wrapper);
+controls.append(depthCtrl.wrapper);
 
-// The dimension inputs
-const inputs = {
-  levels: document.querySelector("#levels")! as HTMLInputElement,
-  levelsPlus: document.querySelector("#levels-plus")! as HTMLButtonElement,
-  levelsMinus: document.querySelector("#levels-minus")! as HTMLButtonElement,
-  width: widthControl.input,
-  widthRange: widthControl.range,
-  depth: depthControl.input,
-  depthRange: depthControl.range,
-} as const;
+// 5. Box: Dividers stepper
+const dividersCtrl = stepper("dividers", {
+  label: "分隔数",
+  min: String(MIN_DIVIDERS),
+  max: String(MAX_DIVIDERS),
+});
+controls.append(dividersCtrl.wrapper);
 
-// Add change events to all dimension inputs
+// 6. Cradle: Front slot width %
+const slotCtrl = rangeControl("slot", {
+  name: "前开口",
+  min: String(MIN_SLOT_PERCENT),
+  max: String(MAX_SLOT_PERCENT),
+  sliderMin: String(MIN_SLOT_PERCENT),
+  sliderMax: String(MAX_SLOT_PERCENT),
+  unit: "%",
+});
+controls.append(slotCtrl.wrapper);
 
-// height/levels
-([[inputs.levels, "change"]] as const).forEach(([input, evnt]) => {
-  levels.addListener((levels) => {
-    input.value = `${levels}`;
+// 7. Hook: Front lip height
+const lipCtrl = rangeControl("lip", {
+  name: "前挡高",
+  min: String(MIN_LIP_HEIGHT),
+  max: String(MAX_LIP_HEIGHT),
+  sliderMin: String(MIN_LIP_HEIGHT),
+  sliderMax: String(MAX_LIP_HEIGHT),
+});
+controls.append(lipCtrl.wrapper);
+
+// 8. Rack: Hole count stepper & hole diameter slider
+const holeCountCtrl = stepper("hole-count", {
+  label: "孔数",
+  min: String(MIN_HOLE_COUNT),
+  max: String(MAX_HOLE_COUNT),
+});
+controls.append(holeCountCtrl.wrapper);
+
+const holeDiaCtrl = rangeControl("hole-dia", {
+  name: "孔径",
+  min: String(MIN_HOLE_DIAMETER),
+  max: String(MAX_HOLE_DIAMETER),
+  sliderMin: String(MIN_HOLE_DIAMETER),
+  sliderMax: String(MAX_HOLE_DIAMETER),
+});
+controls.append(holeDiaCtrl.wrapper);
+
+// 9. Box / Cylinder / Cradle: Open bottom toggle
+const openBottomCtrl = toggleControl("open-bottom", {
+  label: "底部通孔",
+  checked: openBottom.latest,
+});
+controls.append(openBottomCtrl.wrapper);
+
+function updateWidthBoundsForShape() {
+  const wall = modelDimensions.wall.latest;
+  if (shape.latest === "rack") {
+    const minInnerW =
+      rackMinOuterWidth(holeCount.latest, MIN_HOLE_DIAMETER) - 2 * wall;
+    const minInnerD = MIN_HOLE_DIAMETER + 10;
+    widthCtrl.range.min = String(minInnerW);
+    widthCtrl.input.min = String(minInnerW);
+    depthCtrl.range.min = String(minInnerD);
+    depthCtrl.input.min = String(minInnerD);
+  } else {
+    const minInnerW = MIN_WIDTH - 2 * wall;
+    const minInnerD = MIN_DEPTH - 2 * wall;
+    widthCtrl.range.min = String(minInnerW);
+    widthCtrl.input.min = String(minInnerW);
+    depthCtrl.range.min = String(minInnerD);
+    depthCtrl.input.min = String(minInnerD);
+  }
+  widthCtrl.range.value = String(innerWidth.latest);
+  depthCtrl.range.value = String(innerDepth.latest);
+}
+
+// Show/hide controls & adapt labels per shape
+function syncShapeUI(s: ShapeType) {
+  shapeCtrl.setActive(s);
+
+  const show = (el: HTMLElement, visible: boolean) => {
+    el.classList.toggle("hidden", !visible);
+  };
+
+  if (s === "cylinder") {
+    widthCtrl.label.textContent = "内径";
+  } else if (s === "hook" || s === "rack") {
+    widthCtrl.label.textContent = "宽度";
+  } else {
+    widthCtrl.label.textContent = "内宽";
+  }
+
+  if (s === "hook") {
+    depthCtrl.label.textContent = "伸出";
+  } else if (s === "rack") {
+    depthCtrl.label.textContent = "深度";
+  } else {
+    depthCtrl.label.textContent = "内深";
+  }
+
+  show(depthCtrl.wrapper, s !== "cylinder");
+  show(dividersCtrl.wrapper, s === "box");
+  show(slotCtrl.wrapper, s === "cradle");
+  show(lipCtrl.wrapper, s === "hook");
+  show(holeCountCtrl.wrapper, s === "rack");
+  show(holeDiaCtrl.wrapper, s === "rack");
+  show(
+    openBottomCtrl.wrapper,
+    s === "box" || s === "cylinder" || s === "cradle",
+  );
+
+  updateWidthBoundsForShape();
+}
+
+shape.addListener(syncShapeUI);
+
+// Helper to bind a numeric State with both range and number inputs (live updates while typing)
+function bindRangeAndNumber(
+  ctrl: { range: HTMLInputElement; input: HTMLInputElement },
+  state: State<number>,
+  clampFn: (raw: number) => number,
+  onUserChange?: () => void,
+) {
+  state.addListener((val) => {
+    ctrl.range.value = `${val}`;
+    if (document.activeElement !== ctrl.input) {
+      ctrl.input.value = `${val}`;
+    }
   });
-  input.addEventListener(evnt, () => {
-    const n = parseInt(input.value);
-    if (!Number.isNaN(n))
-      /* Clamp between min & max (currently synced manually with HTML) */
-      levels.send(Math.max(MIN_LEVELS, Math.min(n, MAX_LEVELS)));
+
+  ctrl.range.addEventListener("input", () => {
+    const v = parseInt(ctrl.range.value, 10);
+    if (!Number.isNaN(v)) {
+      state.send(clampFn(v));
+      onUserChange?.();
+      ctrl.input.value = `${state.latest}`;
+    }
   });
+
+  ctrl.input.addEventListener("input", () => {
+    const v = parseInt(ctrl.input.value, 10);
+    if (!Number.isNaN(v)) {
+      state.send(clampFn(v));
+      onUserChange?.();
+    }
+  });
+
+  const normalizeInput = () => {
+    const v = parseInt(ctrl.input.value, 10);
+    if (!Number.isNaN(v)) {
+      state.send(clampFn(v));
+      onUserChange?.();
+    }
+    ctrl.input.value = `${state.latest}`;
+  };
+  ctrl.input.addEventListener("change", normalizeInput);
+  ctrl.input.addEventListener("blur", normalizeInput);
+}
+
+// Helper to bind stepper controls (live updates while typing + +/- buttons)
+function bindStepper(
+  ctrl: {
+    input: HTMLInputElement;
+    plus: HTMLButtonElement;
+    minus: HTMLButtonElement;
+  },
+  state: State<number>,
+  min: number,
+  max: number,
+  onUserChange?: () => void,
+) {
+  state.addListener((n) => {
+    if (document.activeElement !== ctrl.input) {
+      ctrl.input.value = `${n}`;
+    }
+    ctrl.plus.disabled = max <= n;
+    ctrl.minus.disabled = n <= min;
+  });
+
+  ctrl.input.addEventListener("input", () => {
+    const n = parseInt(ctrl.input.value, 10);
+    if (!Number.isNaN(n)) {
+      state.send(Math.max(min, Math.min(n, max)));
+      onUserChange?.();
+    }
+  });
+
+  const normalize = () => {
+    const n = parseInt(ctrl.input.value, 10);
+    if (!Number.isNaN(n)) {
+      state.send(Math.max(min, Math.min(n, max)));
+      onUserChange?.();
+    }
+    ctrl.input.value = `${state.latest}`;
+  };
+  ctrl.input.addEventListener("change", normalize);
+  ctrl.input.addEventListener("blur", normalize);
+
+  ctrl.plus.addEventListener("click", () => {
+    state.send(Math.min(max, state.latest + 1));
+    ctrl.input.value = `${state.latest}`;
+    onUserChange?.();
+  });
+
+  ctrl.minus.addEventListener("click", () => {
+    state.send(Math.max(min, state.latest - 1));
+    ctrl.input.value = `${state.latest}`;
+    onUserChange?.();
+  });
+}
+
+// Bind steppers
+bindStepper(levelsCtrl, levels, MIN_LEVELS, MAX_LEVELS);
+bindStepper(dividersCtrl, dividers, MIN_DIVIDERS, MAX_DIVIDERS, () => {
+  // Ensure top view when adjusting dividers so compartments are clearly visible
+  if (targetCameraZ.latest < 0) {
+    targetCameraZ.send(TOP_CAMERA_Z);
+  }
+});
+bindStepper(holeCountCtrl, holeCount, MIN_HOLE_COUNT, MAX_HOLE_COUNT, () => {
+  updateWidthBoundsForShape();
+  reconcileRackFromHoles();
 });
 
-inputs.levelsPlus.addEventListener("click", () => {
-  const n = levels.latest + 1;
-  levels.send(Math.max(MIN_LEVELS, Math.min(n, MAX_LEVELS)));
+// Width (innerWidth <-> modelDimensions.width)
+innerWidth.addListener((w) => {
+  widthCtrl.range.value = `${w}`;
+  if (document.activeElement !== widthCtrl.input) {
+    widthCtrl.input.value = `${w}`;
+  }
 });
-levels.addListener((n) => {
-  inputs.levelsPlus.disabled = MAX_LEVELS <= n;
-  inputs.levelsMinus.disabled = n <= MIN_LEVELS;
+widthCtrl.range.addEventListener("input", () => {
+  const outer =
+    parseInt(widthCtrl.range.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
+    reconcileRackFromSize();
+    widthCtrl.input.value = `${innerWidth.latest}`;
+  }
+});
+widthCtrl.input.addEventListener("input", () => {
+  const outer =
+    parseInt(widthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
+    reconcileRackFromSize();
+  }
+});
+const normalizeWidth = () => {
+  const outer =
+    parseInt(widthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
+    reconcileRackFromSize();
+  }
+  widthCtrl.input.value = `${innerWidth.latest}`;
+};
+widthCtrl.input.addEventListener("change", normalizeWidth);
+widthCtrl.input.addEventListener("blur", normalizeWidth);
+
+// Depth (innerDepth <-> modelDimensions.depth)
+innerDepth.addListener((d) => {
+  depthCtrl.range.value = `${d}`;
+  if (document.activeElement !== depthCtrl.input) {
+    depthCtrl.input.value = `${d}`;
+  }
+});
+depthCtrl.range.addEventListener("input", () => {
+  const outer =
+    parseInt(depthCtrl.range.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
+    reconcileRackFromSize();
+    depthCtrl.input.value = `${innerDepth.latest}`;
+  }
+});
+depthCtrl.input.addEventListener("input", () => {
+  const outer =
+    parseInt(depthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
+    reconcileRackFromSize();
+  }
+});
+const normalizeDepth = () => {
+  const outer =
+    parseInt(depthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
+  if (!Number.isNaN(outer)) {
+    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
+    reconcileRackFromSize();
+  }
+  depthCtrl.input.value = `${innerDepth.latest}`;
+};
+depthCtrl.input.addEventListener("change", normalizeDepth);
+depthCtrl.input.addEventListener("blur", normalizeDepth);
+
+// Slot percent, Lip height, Hole diameter
+bindRangeAndNumber(
+  slotCtrl,
+  modelDimensions.slotPercent,
+  (v) => Math.max(MIN_SLOT_PERCENT, Math.min(v, MAX_SLOT_PERCENT)),
+  () => {
+    if (targetCameraZ.latest < 0) targetCameraZ.send(TOP_CAMERA_Z);
+    if (
+      partPositioning.latest.tag === "static" &&
+      partPositioning.latest.position === 0
+    ) {
+      partPositioning.send({ tag: "static", position: 1 });
+    }
+  },
+);
+
+bindRangeAndNumber(lipCtrl, modelDimensions.lipHeight, (v) =>
+  Math.max(MIN_LIP_HEIGHT, Math.min(v, MAX_LIP_HEIGHT)),
+);
+
+bindRangeAndNumber(
+  holeDiaCtrl,
+  modelDimensions.holeDiameter,
+  (v) => Math.max(MIN_HOLE_DIAMETER, Math.min(v, MAX_HOLE_DIAMETER)),
+  () => {
+    reconcileRackFromHoles();
+  },
+);
+
+// Open bottom toggle — switch to bottom view so user immediately sees bottom opening/closing
+openBottom.addListener((checked) => {
+  openBottomCtrl.input.checked = checked;
+});
+openBottomCtrl.input.addEventListener("change", () => {
+  openBottom.send(openBottomCtrl.input.checked);
+  targetCameraZ.send(BOTTOM_CAMERA_Z);
 });
 
-inputs.levelsMinus.addEventListener("click", () => {
-  const n = levels.latest - 1;
-  levels.send(Math.max(1, Math.min(n, 5)));
-});
-
-// width
-(
-  [
-    [inputs.width, "change"],
-    [inputs.widthRange, "input"],
-  ] as const
-).forEach(([input, evnt]) => {
-  innerWidth.addListener((width) => {
-    input.value = `${width}`;
-  });
-  input.addEventListener(evnt, () => {
-    const outer = parseInt(input.value) + 2 * modelDimensions.wall.latest;
-    if (!Number.isNaN(outer))
-      modelDimensions.width.send(Math.max(outer, MIN_WIDTH));
-  });
-});
-
-// depth
-(
-  [
-    [inputs.depth, "change"],
-    [inputs.depthRange, "input"],
-  ] as const
-).forEach(([input, evnt]) => {
-  innerDepth.addListener((depth) => {
-    input.value = `${depth}`;
-  });
-  input.addEventListener(evnt, () => {
-    const outer = parseInt(input.value) + 2 * modelDimensions.wall.latest;
-    if (!Number.isNaN(outer))
-      modelDimensions.depth.send(Math.max(outer, MIN_DEPTH));
-  });
-});
-
-// Add select-all on input click
-(["levels", "width", "depth"] as const).forEach((dim) => {
-  const input = inputs[dim];
+// Select-all on number input focus
+[
+  levelsCtrl.input,
+  widthCtrl.input,
+  depthCtrl.input,
+  dividersCtrl.input,
+  slotCtrl.input,
+  lipCtrl.input,
+  holeCountCtrl.input,
+  holeDiaCtrl.input,
+].forEach((input) => {
   input.addEventListener("focus", () => {
     input.select();
   });
@@ -318,20 +843,12 @@ inputs.levelsMinus.addEventListener("click", () => {
 
 /* Extract X & Y from event (offsetX/Y) */
 const eventCoords = (e: MouseEvent | TouchEvent): [number, number] => {
-  // Simple case of a mouse event
   if (e instanceof MouseEvent) {
     return [e.offsetX, e.offsetY];
   }
 
-  // Now, try to extract values similar to offsetXY from a TouchEvent, if possible
   const target = e.target;
-  if (!target) {
-    console.warn("Event doesn't have target", e);
-    return [0, 0];
-  }
-
-  if (!(target instanceof HTMLElement)) {
-    console.warn("Event target is not an element", e);
+  if (!target || !(target instanceof HTMLElement)) {
     return [0, 0];
   }
 
@@ -342,7 +859,6 @@ const eventCoords = (e: MouseEvent | TouchEvent): [number, number] => {
 };
 
 /* Get ready on first touchdown */
-
 const readyMouseTarget = canvas;
 const readyMouseEvents = ["mousedown", "touchstart"] as const;
 const readyMouse = (e: MouseEvent | TouchEvent) => {
@@ -351,13 +867,11 @@ const readyMouse = (e: MouseEvent | TouchEvent) => {
   const [x, y] = eventCoords(e);
   const [r, g, b, a] = renderer.getCanvasPixelColor([x, y]);
 
-  // The outline rendering renders transparent pixels outside of the part
-  // So if it's transparent, assume the user didn't want to touch/rotate the part
   if (r === 0 && g === 0 && b === 0 && a === 0) {
     return;
   }
 
-  e.preventDefault(); // Prevent from scrolling the page while moving the part
+  e.preventDefault();
   partPositioning.update((val) => {
     if (val.tag === "will-move" || val.tag === "moving") {
       return val;
@@ -386,7 +900,6 @@ readyMouseEvents.forEach((evt) =>
   readyMouseTarget.addEventListener(evt, readyMouse),
 );
 
-/* Start tracking mouse mouvement across the window */
 const trackMouseTarget = window;
 const trackMouseEvents = ["mousemove", "touchmove"] as const;
 const trackMouse = (e: MouseEvent | TouchEvent) => {
@@ -397,7 +910,6 @@ const trackMouse = (e: MouseEvent | TouchEvent) => {
       return {
         tag: "moving",
         x,
-
         startPos: val.startPos,
         startRot: val.startRot,
         lastStatic: val.lastStatic,
@@ -405,8 +917,6 @@ const trackMouse = (e: MouseEvent | TouchEvent) => {
       };
     }
 
-    // This is technically not possible, unless the browser sends events
-    // in incorrect order
     val.tag satisfies "static";
     return val;
   });
@@ -422,7 +932,6 @@ const forgetMouse = () => {
     forgetMouseTarget.removeEventListener(evt, forgetMouse),
   );
 
-  /* toggle static positioning between front & back */
   const toggle = (p: PartPositionStatic): PartPositionStatic =>
     ({
       [-1]: { tag: "static", position: 0 } as const,
@@ -432,23 +941,18 @@ const forgetMouse = () => {
 
   partPositioning.update((was) => {
     if (was.tag === "will-move") {
-      // Mouse was down but didn't move, assume toggle
       return toggle(was.lastStatic);
     } else if (was.tag === "static") {
-      // Mouse was down and up, i.e. "clicked", toggle
       return toggle(was);
     } else {
-      // Mouse has moved
       was.tag satisfies "moving";
 
-      // If the move was too short, assume toggle (jerk)
       const elapsed = was.clock.getElapsedTime();
       const delta = Math.abs(was.x - was.startPos[0]);
       if (elapsed < 0.3 && delta < 15) {
         return toggle(was.lastStatic);
       }
 
-      // Snap part to one of the static positions
       const rounded = Math.round(bound(rotation.current, [-1, 1]));
       if (rounded <= -1) {
         return { tag: "static", position: -1 };
@@ -463,29 +967,31 @@ const forgetMouse = () => {
 
 /// LOOP
 
-// Set to current frame's timestamp when a model starts loading, and set
-// to undefined when the model has finished loading
 let modelLoadStarted: undefined | DOMHighResTimeStamp;
 
 function loop(nowMillis: DOMHighResTimeStamp) {
   requestAnimationFrame(loop);
 
-  // Reload 3mf if necessary
   const newTmf = tmfLoader.take();
   if (newTmf !== undefined) {
-    // Update the download link
     link.href = URL.createObjectURL(newTmf.blob);
     link.download = newTmf.filename;
   }
 
-  // Handle rotation animation
   const rotationUpdated = rotation.update();
   if (rotationUpdated) {
     mesh.rotation.z = rotation.current * Math.PI + MESH_ROTATION_DELTA;
   }
 
-  // Handle dimensions animation
-  const dimensionsUpdated = DIMENSIONS.reduce(
+  const cameraZUpdated = cameraZ.update();
+  if (cameraZUpdated) {
+    renderer.camera.position.z = cameraZ.current;
+    renderer.camera.lookAt(300, 300, 0);
+    renderer.camera.updateMatrixWorld();
+    centerCameraNeeded = true;
+  }
+
+  const dimensionsUpdated = ANIMATED_DIMS.reduce(
     (acc, dim) => animations[dim].update() || acc,
     false,
   );
@@ -494,9 +1000,6 @@ function loop(nowMillis: DOMHighResTimeStamp) {
     reloadModelNeeded = true;
   }
 
-  // Whether we should start loading a new model on this frame
-  // True if (1) model needs reloading and (2) no model is currently loading (or
-  // if loading seems stuck)
   const reloadModelNow =
     reloadModelNeeded &&
     (modelLoadStarted === undefined || nowMillis - modelLoadStarted > 100);
@@ -504,17 +1007,35 @@ function loop(nowMillis: DOMHighResTimeStamp) {
   if (reloadModelNow) {
     modelLoadStarted = nowMillis;
     reloadModelNeeded = false;
+    const seq = ++modelLoadSeq;
     reloadModel(
-      animations["height"].current,
-      animations["width"].current,
-      animations["depth"].current,
-      animations["radius"].current,
-      animations["wall"].current,
-      animations["bottom"].current,
-    ).then(() => {
-      modelLoadStarted = undefined;
-      centerCameraNeeded = true;
-    });
+      {
+        shape: shape.latest,
+        height: animations.height.current,
+        width: animations.width.current,
+        depth: animations.depth.current,
+        radius: animations.radius.current,
+        wall: animations.wall.current,
+        bottom: animations.bottom.current,
+        openBottom: openBottom.latest,
+        dividers: dividers.latest,
+        slotPercent: animations.slotPercent.current,
+        lipHeight: animations.lipHeight.current,
+        holeCount: holeCount.latest,
+        holeDiameter: animations.holeDiameter.current,
+      },
+      seq,
+    )
+      .then((applied) => {
+        if (applied) {
+          modelLoadStarted = undefined;
+          centerCameraNeeded = true;
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to build model:", err);
+        modelLoadStarted = undefined;
+      });
   }
 
   const canvasResized = renderer.resizeCanvas();
@@ -531,8 +1052,4 @@ function loop(nowMillis: DOMHighResTimeStamp) {
   renderer.render();
 }
 
-// performance.now() is equivalent to the timestamp supplied by
-// requestAnimationFrame
-//
-// https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame
 loop(performance.now());

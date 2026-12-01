@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,14 +8,17 @@
     <meta property="og:type" content="website" />
     <meta
       name="description"
-      content="3D printable model generator for IKEA SKÅDIS"
+      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器"
     />
     <meta
       property="og:description"
-      content="3D printable model generator for IKEA SKÅDIS"
+      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器"
     />
 
-    <meta property="og:url" content="https://skapa.build" />
+    <meta
+      property="og:url"
+      content="https://github.com/Nier1316/U1_NewVersion"
+    />
 
     <meta property="og:image" content="/public/skapa.png" />
 
@@ -25,7 +28,7 @@
       href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
       rel="stylesheet"
     />
-    <title>IKEA SKÅDIS Models</title>
+    <title>SKÅPA — 宜家 SKÅDIS 洞洞板支架生成器</title>
   </head>
   <body>
     <header>
@@ -43,76 +46,67 @@
           </div>
         </div>
         <div id="panel">
-          <div id="controls" role="group" aria-label="Box dimensions"></div>
-          <a id="download">Download 3MF</a>
+          <div id="controls" role="group" aria-label="Part dimensions"></div>
+          <a id="download">导出 3MF 模型</a>
         </div>
       </section>
       <section id="about">
-        <h2 class="hidden">About</h2>
+        <h2 class="hidden">关于</h2>
 
         <section>
-          <h3>Usage</h3>
+          <h3>使用说明</h3>
           <p>
-            SKÅPA is a browser-based application that generates 3D-printable
-            parts. It focuses on accessories for the IKEA SKÅDIS pegboard
-            system. Specify width, depth &amp; height then download the
-            generated model. Print without supports and using a
-            0.2&nbsp;—&nbsp;0.4mm layer height.
+            选择所需的支架形状（方形盒、圆筒/环、U型架、挂钩/托、多孔架），调整尺寸参数后即可点击导出
+            3MF 模型文件。切片打印无需添加支撑，推荐层高
+            0.2&nbsp;—&nbsp;0.28mm。
           </p>
         </section>
 
         <section>
-          <h3>Implementation</h3>
+          <h3>技术实现</h3>
           <p>
-            SKÅPA is a client-side web application. Models are generated
-            in-browser using
+            纯浏览器端参数化建模工具：使用
             <a
               target="_blank"
               rel="noopener noreferrer"
               href="https://github.com/elalish/manifold"
-              >manifold</a
-            >. Rendering is implemented with a custom
+              >Manifold</a
+            >
+            实时执行 3D 布尔运算，基于
             <a
               target="_blank"
               rel="noopener noreferrer"
               href="https://threejs.org/"
               >Three.js</a
             >
-            effects pipeline. The interactivity is built using the experimental
+            渲染说明书风格描边视图。源码仓库：
             <a
               target="_blank"
               rel="noopener noreferrer"
-              href="https://github.com/nmattia/twrl"
-              >twrl</a
-            >
-            framework. The source code is available on GitHub:
-            <a
-              target="_blank"
-              rel="noopener noreferrer"
-              href="https://github.com/nmattia/skapa"
-              >nmattia/skapa</a
-            >.
+              href="https://github.com/Nier1316/U1_NewVersion"
+              >Nier1316/U1_NewVersion</a
+            >。
           </p>
         </section>
 
         <section>
-          <h3>Author</h3>
+          <h3>致谢</h3>
           <p>
-            SKÅPA was created by
+            基于
             <a
               target="_blank"
               rel="noopener noreferrer"
               href="https://nmattia.com"
               >Nicolas Mattia</a
-            >, a Swiss (not Swedish) software engineer. He works on Web
-            graphics, developer tooling and embedded gadgets. He writes about
-            technical projects on his blog, including
+            >
+            开源的
             <a
               target="_blank"
               rel="noopener noreferrer"
-              href="https://nmattia.com/posts/2025-03-24-skapa-intro/"
-              >SKÅPA's initial development</a
-            >.
+              href="https://github.com/nmattia/skapa"
+              >nmattia/skapa</a
+            >
+            扩展开发，新增多种洞洞板支架几何体、双向尺寸联动与多视角实时预览。
           </p>
         </section>
       </section>
@@ -120,32 +114,23 @@
     <footer>
       <ul>
         <li>
-          <!-- from https://buttons.github.io -->
           <a
-            class="github-button"
-            href="https://github.com/nmattia/skapa"
-            data-color-scheme="no-preference: dark; light: dark; dark: dark;"
-            data-icon="octicon"
-            data-show-count="true"
-            aria-label="Star nmattia/skapa on GitHub"
-            >GitHub</a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="https://github.com/Nier1316/U1_NewVersion"
+            >GitHub · Nier1316/U1_NewVersion</a
           >
         </li>
         <li>
-          <!-- from https://buttons.github.io -->
           <a
-            class="github-button"
-            href="https://github.com/nmattia/skapa/issues"
-            data-color-scheme="no-preference: dark; light: dark; dark: dark;"
-            data-icon="octicon-issue-opened"
-            aria-label="Issue nmattia/skapa on GitHub"
-            >Report Issue</a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="https://github.com/nmattia/skapa"
+            >Upstream · nmattia/skapa</a
           >
         </li>
       </ul>
     </footer>
     <script type="module" src="/src/main.ts"></script>
-    <!-- from https://buttons.github.io -->
-    <script async defer src="https://buttons.github.io/buttons.js"></script>
   </body>
 </html>
