@@ -30,7 +30,7 @@ Design and export ready-to-slice **`.3MF`** and **`.STL`** accessories for IKEA 
 
 | Shape | Best For | Customizable Parameters |
 | :--- | :--- | :--- |
-| **Pegboard** | Custom-sized 3D-printable IKEA SKÅDIS pegboard (exact 40mm staggered grid, 5×15mm stadium slots, 5mm standard thickness) | Board width (60–300mm), board height (60–300mm), thickness (3.5–7mm, default 5mm), 4 corner M4 mounting holes toggle |
+| **Pegboard** | Custom-sized 3D-printable IKEA SKÅDIS pegboard (exact 40mm staggered grid, 5×15mm stadium slots, fixed 5mm official IKEA thickness) | Board width (60–300mm), board height (60–300mm), 4 corner M4 mounting holes toggle |
 | **Box** | Parts bins, desk organizers, tall tool cups | Levels, inner width, inner depth, internal dividers (0–4), open bottom |
 | **Cylinder / Ring** | Pen cups, spray cans, bottles, ring holders | Continuous height (12–200mm with auto-centered clips), inner diameter (6–300mm), wall thickness (1–15mm in 0.5mm steps while preserving inner Ø), open bottom |
 | **U-Cradle** | Phones, power banks, remotes, routers, controllers | Levels, inner width, inner depth, front slot width (25–100%), open bottom (cable pass-through) |

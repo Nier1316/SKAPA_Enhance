@@ -149,9 +149,6 @@ const START_BOARD_WIDTH = 160;
 const START_BOARD_HEIGHT = 160;
 const MIN_BOARD_SIZE = 60;
 const MAX_BOARD_SIZE = 300;
-const START_BOARD_THICKNESS = 5;
-const MIN_BOARD_THICKNESS = 3.5;
-const MAX_BOARD_THICKNESS = 7;
 
 /// STATE
 
@@ -252,15 +249,6 @@ const boardWidth = new State(
 const boardHeight = new State(
   readNum("bh", START_BOARD_HEIGHT, MIN_BOARD_SIZE, MAX_BOARD_SIZE),
 );
-const boardThickness = new State(
-  readNum(
-    "bt",
-    START_BOARD_THICKNESS,
-    MIN_BOARD_THICKNESS,
-    MAX_BOARD_THICKNESS,
-    true,
-  ),
-);
 const boardMountHoles = new State(urlParams.get("bmh") !== "0");
 
 const modelDimensions = {
@@ -293,15 +281,12 @@ State.watch([shape, levels, cylinderHeight], () => {
   }
 });
 
-State.watch([shape, cylinderWall, boardThickness], () => {
+State.watch([shape, cylinderWall], () => {
   if (shape.latest === "cylinder") {
     modelDimensions.wall.send(cylinderWall.latest);
     modelDimensions.bottom.send(
       Math.max(START_BOTTOM, Math.min(cylinderWall.latest, 8)),
     );
-  } else if (shape.latest === "board") {
-    modelDimensions.wall.send(boardThickness.latest);
-    modelDimensions.bottom.send(START_BOTTOM);
   } else {
     modelDimensions.wall.send(START_WALL);
     modelDimensions.bottom.send(START_BOTTOM);
@@ -461,7 +446,7 @@ function scheduleTmfUpdate() {
   const p = currentTargetParams();
   let baseName: string;
   if (p.shape === "board") {
-    baseName = `skapa-board-${Math.round(p.width)}x${Math.round(p.depth)}-t${p.wall}`;
+    baseName = `skapa-board-${Math.round(p.width)}x${Math.round(p.depth)}-5mm`;
   } else if (p.shape === "cylinder") {
     baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}`;
   } else if (p.shape === "bracket") {
@@ -828,16 +813,6 @@ const boardHeightCtrl = rangeControl("board-height", {
 });
 controls.append(boardHeightCtrl.wrapper);
 
-const boardThickCtrl = rangeControl("board-thick", {
-  name: STRINGS[lang.latest].labels.boardThickness,
-  min: String(MIN_BOARD_THICKNESS),
-  max: String(MAX_BOARD_THICKNESS),
-  sliderMin: String(MIN_BOARD_THICKNESS),
-  sliderMax: String(MAX_BOARD_THICKNESS),
-  step: "0.5",
-});
-controls.append(boardThickCtrl.wrapper);
-
 const boardHolesCtrl = toggleControl("board-holes", {
   label: STRINGS[lang.latest].labels.boardMountHoles,
   checked: boardMountHoles.latest,
@@ -970,7 +945,6 @@ function syncShapeUI(s: ShapeType) {
   );
   show(boardWidthCtrl.wrapper, s === "board");
   show(boardHeightCtrl.wrapper, s === "board");
-  show(boardThickCtrl.wrapper, s === "board");
   show(boardHolesCtrl.wrapper, s === "board");
   show(advDetails, s !== "board");
 
@@ -999,7 +973,6 @@ function applyLanguage(l: Lang) {
   openBottomCtrl.label.textContent = t.labels.openBottom;
   boardWidthCtrl.label.textContent = t.labels.boardWidth;
   boardHeightCtrl.label.textContent = t.labels.boardHeight;
-  boardThickCtrl.label.textContent = t.labels.boardThickness;
   boardHolesCtrl.label.textContent = t.labels.boardMountHoles;
 
   advSummary.textContent = t.labels.advanced;
@@ -1250,20 +1223,6 @@ bindRangeAndNumber(boardHeightCtrl, boardHeight, (v) =>
   Math.max(MIN_BOARD_SIZE, Math.min(Math.round(v), MAX_BOARD_SIZE)),
 );
 
-bindRangeAndNumber(
-  boardThickCtrl,
-  boardThickness,
-  (v) => {
-    const rounded = Math.round(v * 10) / 10;
-    return Math.max(
-      MIN_BOARD_THICKNESS,
-      Math.min(rounded, MAX_BOARD_THICKNESS),
-    );
-  },
-  undefined,
-  true,
-);
-
 boardMountHoles.addListener((checked) => {
   boardHolesCtrl.input.checked = checked;
 });
@@ -1292,7 +1251,6 @@ function buildShareUrl(): string {
   if (s === "board") {
     params.set("bw", String(boardWidth.latest));
     params.set("bh", String(boardHeight.latest));
-    params.set("bt", String(boardThickness.latest));
     if (!boardMountHoles.latest) params.set("bmh", "0");
     return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
   }
@@ -1370,7 +1328,6 @@ openBottomCtrl.input.addEventListener("change", () => {
   holeDiaCtrl.input,
   boardWidthCtrl.input,
   boardHeightCtrl.input,
-  boardThickCtrl.input,
   clipTolCtrl.input,
 ].forEach((input) => {
   input.addEventListener("focus", () => {

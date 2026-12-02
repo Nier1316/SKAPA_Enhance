@@ -722,11 +722,12 @@ export async function toolRack(
   return attachClips(body, backY, effectiveW, height, clipTolerance);
 }
 
-// 7. IKEA SKADIS Pegboard / 洞洞板本体 (lies flat on Z=0 for support-free 3D printing)
+// 7. IKEA SKADIS Pegboard / 洞洞板本体 (fixed 5mm official IKEA thickness, lies flat on Z=0)
+export const SKADIS_BOARD_THICKNESS = 5;
+
 export async function skadisBoard(
   boardWidth: number,
   boardHeight: number,
-  thickness: number,
   cornerRadius: number = 8,
   mountHoles: boolean = true,
 ): Promise<Manifold> {
@@ -734,7 +735,7 @@ export async function skadisBoard(
 
   const W = Math.max(60, boardWidth);
   const H = Math.max(60, boardHeight);
-  const T = Math.max(3, Math.min(8, thickness));
+  const T = SKADIS_BOARD_THICKNESS;
 
   let plateCS = await roundedRectangle([W, H], cornerRadius);
 
@@ -864,7 +865,6 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
       return skadisBoard(
         params.width,
         params.depth,
-        params.wall,
         params.radius,
         params.boardMountHoles,
       );
