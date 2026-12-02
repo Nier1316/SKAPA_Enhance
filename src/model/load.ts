@@ -1,31 +1,35 @@
-import { exportManifold } from "./export";
+import { exportManifold, exportStl } from "./export";
 import type { Manifold } from "manifold-3d";
 
-type Result = { blob: Blob; filename: string };
+type Result = {
+  tmfBlob: Blob;
+  tmfFilename: string;
+  stlBlob: Blob;
+  stlFilename: string;
+};
 
-// A 3MF loader, that loads the Manifold and makes it available as a 3MF Blob when ready
+// Exports both 3MF and STL Blobs from a single Manifold build when ready
 export class TMFLoader {
-  // The exported manifold, when ready
-  private loading?: { tmf?: Result };
+  private loading?: { result?: Result };
 
-  load(manifoldP: Promise<Manifold>, filename: string) {
-    this.loading = {}; // Initialize empty
-
-    // Pass the _current_ "loading" to the promise closure, so that
-    // this.loading may be overriden if load() is called again. This
-    // ensures we can never take() an outdated model.
+  load(manifoldP: Promise<Manifold>, baseFilename: string) {
+    this.loading = {};
     const loading = this.loading;
     manifoldP.then((manifold) => {
-      loading.tmf = { blob: exportManifold(manifold), filename };
+      loading.result = {
+        tmfBlob: exportManifold(manifold),
+        tmfFilename: `${baseFilename}.3mf`,
+        stlBlob: exportStl(manifold),
+        stlFilename: `${baseFilename}.stl`,
+      };
     });
   }
 
   take(): undefined | Result {
-    const tmf = this.loading?.tmf;
-    if (tmf !== undefined) {
-      // Ensure the model is taken only once
+    const result = this.loading?.result;
+    if (result !== undefined) {
       this.loading = undefined;
     }
-    return tmf;
+    return result;
   }
 }

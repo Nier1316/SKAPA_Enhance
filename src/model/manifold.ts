@@ -30,6 +30,7 @@ export interface ModelParams {
   hookStyle: HookStyle;
   holeCount: number;
   holeDiameter: number;
+  clipTolerance: number;
 }
 
 // Load manifold 3d
@@ -108,16 +109,18 @@ async function roundedRectangle(
   return new CrossSection(vertices);
 }
 
-async function clipRCrossSection(): Promise<CrossSection> {
+async function clipRCrossSection(tolerance: number = 0): Promise<CrossSection> {
   const { CrossSection } = await ManifoldModule.get();
+  // Positive tolerance widens prongs slightly (tighter fit); negative narrows (looser fit)
+  const dt = Math.max(-0.25, Math.min(0.25, tolerance));
 
   const vertices: Vec2[] = [
     [0.95, 0],
-    [2.45, 0],
-    [2.45, 3.7],
-    [3.05, 4.3],
-    [3.05, 5.9],
-    [2.45, 6.5],
+    [2.45 + dt, 0],
+    [2.45 + dt, 3.7],
+    [3.05 + dt, 4.3],
+    [3.05 + dt, 5.9],
+    [2.45 + dt, 6.5],
     [0.95, 6.5],
     [0.95, 0],
   ];
@@ -130,9 +133,12 @@ async function clipRCrossSection(): Promise<CrossSection> {
 // (to print without supports)
 export async function clips(
   chamfer: boolean = false,
+  tolerance: number = 0,
 ): Promise<[Manifold, Manifold]> {
-  const clipR = (await clipRCrossSection()).extrude(CLIP_HEIGHT);
-  const clipL = (await clipRCrossSection()).mirror([1, 0]).extrude(CLIP_HEIGHT);
+  const clipR = (await clipRCrossSection(tolerance)).extrude(CLIP_HEIGHT);
+  const clipL = (await clipRCrossSection(tolerance))
+    .mirror([1, 0])
+    .extrude(CLIP_HEIGHT);
 
   if (!chamfer) {
     return [clipR, clipL];
@@ -148,6 +154,7 @@ async function attachClips(
   backY: number,
   flatBackWidth: number,
   height: number,
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const padding = 5; /* mm */
   const W = Math.max(0, flatBackWidth - 2 * padding);
@@ -168,7 +175,7 @@ async function attachClips(
       const zPos = dz + j * gh;
       // Chamfer underside whenever the clip does not sit directly on the z=0 build plate
       const chamfer = zPos > 0.05;
-      const [clipL, clipR] = await clips(chamfer);
+      const [clipL, clipR] = await clips(chamfer, clipTolerance);
       res = res.add(clipL.translate(i * gw + dx, backY, zPos));
       res = res.add(clipR.translate(i * gw + dx, backY, zPos));
     }
@@ -213,6 +220,7 @@ export async function box(
   bottom: number,
   openBottom: boolean = false,
   dividers: number = 0,
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -230,7 +238,7 @@ export async function box(
   }
 
   const flatBackWidth = Math.max(16, width - 2 * radius);
-  return attachClips(res, -depth / 2, flatBackWidth, height);
+  return attachClips(res, -depth / 2, flatBackWidth, height, clipTolerance);
 }
 
 // 2. Cylinder / Ring Holder (smooth tangent-bridged flat back for SKADIS clips)
@@ -240,6 +248,7 @@ export async function cylinderHolder(
   wall: number,
   bottom: number,
   openBottom: boolean = false,
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   const safeWall = Math.max(0.8, wall);
@@ -276,7 +285,7 @@ export async function cylinderHolder(
         .translate([0, 0, effectiveBottom]);
 
   const body = outer.subtract(innerNeg);
-  return attachClips(body, -outerR, backPlateWidth, safeHeight);
+  return attachClips(body, -outerR, backPlateWidth, safeHeight, clipTolerance);
 }
 
 // 3. U-Cradle (front-open slot holder for phones, remotes, tools, power banks)
@@ -289,6 +298,7 @@ export async function cradleHolder(
   bottom: number,
   openBottom: boolean = false,
   slotPercent: number = 60,
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -307,7 +317,7 @@ export async function cradleHolder(
   res = res.subtract(cutout);
 
   const flatBackWidth = Math.max(16, width - 2 * radius);
-  return attachClips(res, -depth / 2, flatBackWidth, height);
+  return attachClips(res, -depth / 2, flatBackWidth, height, clipTolerance);
 }
 
 // Helper: 2D rectangle centered at (0,0) with flat back edge (y = -d/2) and styled front corners (y = +d/2)
@@ -355,6 +365,7 @@ export async function shelfBracket(
   bottom: number,
   lipHeight: number,
   cornerStyle: CornerStyle = "square",
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -427,7 +438,7 @@ export async function shelfBracket(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height);
+  return attachClips(body, backY, effectiveW, height, clipTolerance);
 }
 
 // Helper: Extrude a 2D (y, z) side profile along X centered at x = 0
@@ -447,6 +458,7 @@ export async function pegHook(
   bottom: number,
   lipHeight: number,
   hookStyle: HookStyle = "j-hook",
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
 
@@ -484,7 +496,7 @@ export async function pegHook(
       0,
     ]);
 
-    return attachClips(backPlate.add(peg), backY, backW, height);
+    return attachClips(backPlate.add(peg), backY, backW, height, clipTolerance);
   }
 
   if (hookStyle === "j-hook") {
@@ -554,7 +566,13 @@ export async function pegHook(
       [0, backY, 0],
     );
 
-    return attachClips(backPlate.add(hookArm), backY, backW, height);
+    return attachClips(
+      backPlate.add(hookArm),
+      backY,
+      backW,
+      height,
+      clipTolerance,
+    );
   }
 
   // Shared clean straight-arm + inner 45-deg fillet + rounded-tip stop profile for "l-hook" and "double"
@@ -621,6 +639,7 @@ export async function pegHook(
       backY,
       totalW,
       height,
+      clipTolerance,
     );
   }
 
@@ -633,10 +652,10 @@ export async function pegHook(
   const prong = extrudeSideProfile(buildProngProfile(totalD), prongW).translate(
     [0, backY, 0],
   );
-  return attachClips(backPlate.add(prong), backY, backW, height);
+  return attachClips(backPlate.add(prong), backY, backW, height, clipTolerance);
 }
 
-// 5. Tool Rack (horizontal perforated plate with circular holes & side gussets)
+// 6. Tool Rack (horizontal perforated plate with circular holes & side gussets)
 export async function toolRack(
   height: number,
   width: number,
@@ -644,6 +663,7 @@ export async function toolRack(
   wall: number,
   holeCount: number,
   holeDiameter: number,
+  clipTolerance: number = 0,
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -698,7 +718,7 @@ export async function toolRack(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height);
+  return attachClips(body, backY, effectiveW, height, clipTolerance);
 }
 
 // Unified entry point for all shapes
@@ -714,6 +734,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.bottom,
         params.openBottom,
         params.dividers,
+        params.clipTolerance,
       );
     case "cylinder":
       return cylinderHolder(
@@ -722,6 +743,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.wall,
         params.bottom,
         params.openBottom,
+        params.clipTolerance,
       );
     case "cradle":
       return cradleHolder(
@@ -733,6 +755,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.bottom,
         params.openBottom,
         params.slotPercent,
+        params.clipTolerance,
       );
     case "bracket":
       return shelfBracket(
@@ -743,6 +766,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.bottom,
         params.lipHeight,
         params.cornerStyle,
+        params.clipTolerance,
       );
     case "hook":
       return pegHook(
@@ -753,6 +777,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.bottom,
         params.lipHeight,
         params.hookStyle,
+        params.clipTolerance,
       );
     case "rack":
       return toolRack(
@@ -762,6 +787,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.wall,
         params.holeCount,
         params.holeDiameter,
+        params.clipTolerance,
       );
   }
 }

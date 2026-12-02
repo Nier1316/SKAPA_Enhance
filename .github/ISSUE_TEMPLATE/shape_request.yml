@@ -1,0 +1,24 @@
+name: 新支架形状建议 (New Shape Request)
+description: 提议新增一款宜家 SKÅDIS 洞洞板支架或配件形状
+title: "[Shape]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: shape_name
+    attributes:
+      label: 形状名称 (Shape Name)
+      placeholder: "例如：胶带切割架 / 耳机双挂架 / 螺丝刀斜插架"
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 使用场景与期望参数 (Use Case & Parameters)
+      description: 说明打算挂什么物品，以及希望开放哪些可调尺寸参数
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: 参考图或草图 (Optional Reference)
+      description: 可直接拖拽参考图片或粘贴同类模型链接

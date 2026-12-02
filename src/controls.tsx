@@ -19,6 +19,7 @@ export const optionGroup = <T extends string>(
 ): {
   wrapper: HTMLElement;
   setActive: (value: T) => void;
+  setLabels: (newLabel: string, newOptions: Record<T, string>) => void;
 } => {
   const buttons = new Map<T, HTMLButtonElement>();
 
@@ -56,7 +57,15 @@ export const optionGroup = <T extends string>(
     });
   };
 
-  return { wrapper, setActive };
+  const setLabels = (newLabel: string, newOptions: Record<T, string>) => {
+    const lbl = wrapper.querySelector("label");
+    if (lbl) lbl.textContent = newLabel;
+    buttons.forEach((btn, id) => {
+      btn.textContent = newOptions[id];
+    });
+  };
+
+  return { wrapper, setActive, setLabels };
 };
 
 export const shapeSelector = (
@@ -65,6 +74,7 @@ export const shapeSelector = (
 ): {
   wrapper: HTMLElement;
   setActive: (shape: ShapeType) => void;
+  setLabels: (labels: Record<ShapeType, string>) => void;
 } => {
   const buttons = new Map<ShapeType, HTMLButtonElement>();
 
@@ -95,7 +105,13 @@ export const shapeSelector = (
     });
   };
 
-  return { wrapper, setActive };
+  const setLabels = (labels: Record<ShapeType, string>) => {
+    buttons.forEach((btn, id) => {
+      btn.textContent = labels[id];
+    });
+  };
+
+  return { wrapper, setActive, setLabels };
 };
 
 export const rangeControl = (
@@ -184,16 +200,18 @@ export const stepper = (
     <input type="number" id={id} name={id} min={opts.min} max={opts.max} />
   ) as HTMLInputElement;
 
+  const label = (<label htmlFor={id}>{opts.label}</label>) as HTMLLabelElement;
+
   const wrapper = (
     <div className="stepper-input-wrapper">
-      <label htmlFor={id}>{opts.label}</label>
+      {label}
       {minus}
       <div className="stepper-input-value">{input}</div>
       {plus}
     </div>
   ) as HTMLElement;
 
-  return { wrapper, input, plus, minus };
+  return { wrapper, label, input, plus, minus };
 };
 
 export type ViewPreset = "front" | "back" | "bottom";
@@ -204,6 +222,7 @@ export const viewBar = (
 ): {
   wrapper: HTMLElement;
   setActive: (view: ViewPreset | null) => void;
+  setLabels: (labels: Record<ViewPreset, string>) => void;
 } => {
   const opts: Array<{ id: ViewPreset; label: string }> = [
     { id: "front", label: "正面" },
@@ -236,7 +255,13 @@ export const viewBar = (
     });
   };
 
-  return { wrapper, setActive };
+  const setLabels = (labels: Record<ViewPreset, string>) => {
+    buttons.forEach((btn, id) => {
+      btn.textContent = labels[id];
+    });
+  };
+
+  return { wrapper, setActive, setLabels };
 };
 
 export const toggleControl = (
@@ -244,14 +269,16 @@ export const toggleControl = (
   opts: { label: string; checked: boolean },
 ): {
   wrapper: HTMLElement;
+  label: HTMLLabelElement;
   input: HTMLInputElement;
 } => {
+  const label = (<label htmlFor={id}>{opts.label}</label>) as HTMLLabelElement;
   const input = (<input type="checkbox" id={id} />) as HTMLInputElement;
   input.checked = opts.checked;
 
   const wrapper = (
     <div className="toggle-input-wrapper">
-      <label htmlFor={id}>{opts.label}</label>
+      {label}
       <label className="toggle-switch">
         {input}
         <span className="toggle-slider"></span>
@@ -259,5 +286,5 @@ export const toggleControl = (
     </div>
   ) as HTMLElement;
 
-  return { wrapper, input };
+  return { wrapper, label, input };
 };

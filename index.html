@@ -4,23 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <meta property="og:title" content="SKÅPA" />
+    <meta property="og:title" content="SKÅPA Enhance" />
     <meta property="og:type" content="website" />
     <meta
       name="description"
-      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器"
+      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器 | Parametric 3D-printable model generator for IKEA SKÅDIS"
     />
     <meta
       property="og:description"
-      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器"
+      content="宜家 SKÅDIS 洞洞板多形状 3D 打印支架参数化生成器 | Parametric 3D-printable model generator for IKEA SKÅDIS"
     />
 
     <meta
       property="og:url"
-      content="https://github.com/Nier1316/SKAPA_Enhance"
+      content="https://nier1316.github.io/SKAPA_Enhance/"
     />
 
-    <meta property="og:image" content="/public/skapa.png" />
+    <meta property="og:image" content="./skapa.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +33,9 @@
   <body>
     <header>
       <h1>SKÅPA</h1>
+      <button type="button" id="lang-toggle" aria-label="Switch language">
+        EN
+      </button>
     </header>
     <main>
       <section id="generator">
@@ -47,24 +50,31 @@
         </div>
         <div id="panel">
           <div id="controls" role="group" aria-label="Part dimensions"></div>
-          <a id="download">导出 3MF 模型</a>
+          <div class="action-bar">
+            <div class="download-row">
+              <a id="download-3mf" class="btn-primary">导出 3MF</a>
+              <a id="download-stl" class="btn-secondary">导出 STL</a>
+            </div>
+            <button type="button" id="share-link" class="btn-outline">
+              复制配置链接
+            </button>
+          </div>
         </div>
       </section>
       <section id="about">
-        <h2 class="hidden">关于</h2>
+        <h2 class="hidden">About</h2>
 
         <section>
-          <h3>使用说明</h3>
-          <p>
-            选择所需的支架形状（方形盒、圆筒/环、U型架、挂钩/托、多孔架），调整尺寸参数后即可点击导出
-            3MF 模型文件。切片打印无需添加支撑，推荐层高
-            0.2&nbsp;—&nbsp;0.28mm。
+          <h3 id="about-usage-title">使用说明</h3>
+          <p id="about-usage-body">
+            选择所需的支架形状（方形盒、圆筒/环、U型架、挂托、挂钩、多孔架），调整尺寸与打印公差后即可导出
+            3MF 或 STL 模型。所有结构均为零支撑设计，推荐层高 0.2 — 0.28mm。
           </p>
         </section>
 
         <section>
-          <h3>技术实现</h3>
-          <p>
+          <h3 id="about-impl-title">技术实现</h3>
+          <p id="about-impl-body">
             纯浏览器端参数化建模工具：使用
             <a
               target="_blank"
@@ -85,13 +95,13 @@
               rel="noopener noreferrer"
               href="https://github.com/Nier1316/SKAPA_Enhance"
               >Nier1316/SKAPA_Enhance</a
-            >。
+            >
           </p>
         </section>
 
         <section>
-          <h3>致谢</h3>
-          <p>
+          <h3 id="about-credit-title">致谢</h3>
+          <p id="about-credit-body">
             基于
             <a
               target="_blank"
@@ -106,7 +116,8 @@
               href="https://github.com/nmattia/skapa"
               >nmattia/skapa</a
             >
-            扩展开发，新增多种洞洞板支架几何体、双向尺寸联动与多视角实时预览。
+            扩展开发，新增多形状洞洞板支架、卡扣自动居中、公差微调、STL
+            导出与参数链接分享。
           </p>
         </section>
       </section>

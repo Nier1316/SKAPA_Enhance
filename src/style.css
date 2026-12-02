@@ -125,11 +125,33 @@ canvas {
 header {
   font-family: "Kanit";
   font-size: 2em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 header h1 {
   /* shift to the left to work around gap and align with header */
   margin-left: calc(-1 * 1em / 32);
+}
+
+#lang-toggle {
+  font-family: system-ui;
+  font-size: 0.45em;
+  font-weight: bold;
+  background: white;
+  color: black;
+  border: 2px solid black;
+  padding: 0.3em 0.8em;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+#lang-toggle:hover {
+  background: black;
+  color: white;
 }
 
 footer {
@@ -571,33 +593,90 @@ footer {
   stroke-width: 0.2em;
 }
 
-/* Download */
-#download {
-  --fore: white;
-  --back: black;
-  --outline: transparent;
+/* Advanced settings collapsible */
+.advanced-section {
+  border-top: 1px solid #dddddd;
+  padding-top: 0.8em;
+  margin-top: 0.2em;
+}
 
+.advanced-section summary {
+  font-size: 0.9em;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 0.8em;
+}
+
+.advanced-hint {
+  margin: 0.4em 0 0 0;
+  font-size: 0.8em;
+  color: #555555;
+}
+
+/* Action bar (Download 3MF / STL / Share) */
+.action-bar {
   margin-top: 2em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+}
+
+.download-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6em;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-outline {
   display: block;
   text-align: center;
-  padding: 1em;
+  padding: 0.85em 0.6em;
   text-transform: uppercase;
-  color: var(--fore);
-  background-color: var(--back);
-  font-size: 1.2em;
+  font-size: 1em;
   font-weight: bold;
-  outline: 2px solid var(--outline);
-}
-
-#download:hover {
-  --fore: black;
-  --back: white;
-  --outline: black;
-}
-
-#download,
-#download:visited {
+  cursor: pointer;
   text-decoration: none;
+  border: 2px solid black;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.btn-primary,
+.btn-primary:visited {
+  color: white;
+  background-color: black;
+}
+
+.btn-primary:hover {
+  color: black;
+  background-color: white;
+}
+
+.btn-secondary,
+.btn-secondary:visited {
+  color: black;
+  background-color: white;
+}
+
+.btn-secondary:hover {
+  color: white;
+  background-color: black;
+}
+
+.btn-outline {
+  padding: 0.6em;
+  font-size: 0.9em;
+  color: black;
+  background-color: white;
+  border-style: dashed;
+}
+
+.btn-outline:hover {
+  background-color: #f3f3f3;
 }
 
 /* Footer */

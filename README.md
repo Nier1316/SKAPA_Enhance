@@ -1,28 +1,48 @@
-# SKÅPA — 宜家 SKÅDIS 洞洞板多形状 3D 打印支架生成器
+<div align="center">
 
-> **在线使用（GitHub Pages）**：https://nier1316.github.io/SKAPA_Enhance/
+# SKÅPA Enhance
 
-基于浏览器端实时布尔建模（Manifold + Three.js）的 **宜家 SKÅDIS（斯考迪斯）洞洞板** 参数化 3D 模型生成器。无需安装 CAD 软件，在网页中调节尺寸即可实时预览并导出可直接切片的 `.3MF` 文件，所有生成模型均针对 **免支撑（No Supports）** FDM 3D 打印结构进行了优化。
+**宜家 SKÅDIS（斯考迪斯）洞洞板多形状 3D 打印支架参数化生成器**
 
-> 本项目基于 [nmattia/skapa](https://github.com/nmattia/skapa) 扩展开发，新增多形状支架建模、卡扣垂直自动居中、双向尺寸约束联动、实时参数响应与多视角预览。
+[简体中文](./README.md) · [English](./README_EN.md)
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-000000?style=flat-square&logo=github)](https://nier1316.github.io/SKAPA_Enhance/)
+[![CI](https://github.com/Nier1316/SKAPA_Enhance/actions/workflows/ci.yml/badge.svg)](https://github.com/Nier1316/SKAPA_Enhance/actions/workflows/ci.yml)
+[![Deploy](https://github.com/Nier1316/SKAPA_Enhance/actions/workflows/deploy.yml/badge.svg)](https://github.com/Nier1316/SKAPA_Enhance/actions/workflows/deploy.yml)
+
+<br/>
+
+<img src="./docs/preview.png" width="540" alt="SKAPA Enhance Preview" />
+
+</div>
 
 ---
 
-## 支持的 6 种支架与收纳形状
+无需安装任何 CAD 软件，直接在浏览器中调整尺寸与打印公差，实时预览并导出可直接切片的 **`.3MF`** 与 **`.STL`** 模型文件。所有内置结构均针对 **零支撑（No Supports）** FDM 3D 打印进行了优化。
+
+> **立即在线使用**：https://nier1316.github.io/SKAPA_Enhance/
+
+---
+
+## 核心特性
+
+### 1. 支持 6 种常用支架与收纳形状
 
 | 形状 | 适用场景 | 可调参数 |
 | :--- | :--- | :--- |
-| **方形盒（Box）** | 零件盒、桌面杂物盒、长柄工具筒 | 层数（卡扣排数）、内宽、内深、内部分隔数（0~4 格）、底部通孔 |
-| **圆筒 / 圆环（Cylinder）** | 笔筒、喷雾罐架、水杯架、圆环工具架 | 高度（12~200mm 连续调节，背面卡扣自动垂直居中并按 40mm 孔距排布）、内径（6~300mm）、壁厚（1~15mm，支持 0.5mm 步进且保持内径不变）、底部通孔 |
-| **U 型开口架（U-Cradle）** | 手机、充电宝、遥控器、路由器、游戏手柄架 | 层数、内宽、内深、前开口宽度比例（25%~100%）、底部通孔（方便穿充电线） |
-| **挂托（Bracket）** | 耳机托、桌面小层板、音箱/路由托架 | 层数、边角样式（**直角 / 圆角 / 倒角**，前挡随边角贴合包边）、宽度、伸出长度、前挡高度 |
+| **方形盒（Box）** | 零件盒、桌面杂物盒、长柄工具筒 | 层数（卡扣排数）、内宽、内深、分隔数（0~4 格）、底部通孔 |
+| **圆筒 / 圆环（Cylinder）** | 笔筒、喷雾罐架、水杯架、圆环支架 | 高度（12~200mm 连续调节，卡扣自动垂直居中）、内径（6~300mm）、壁厚（1~15mm，0.5mm 步进且锁住内径不变）、底部通孔 |
+| **U 型开口架（U-Cradle）** | 手机、充电宝、遥控器、路由器、手柄架 | 层数、内宽、内深、前开口宽度比例（25%~100%）、底部通孔（过充电线） |
+| **挂托（Bracket）** | 耳机托、音箱/路由托架、桌面小层板 | 层数、边角样式（**直角 / 圆角 / 倒角**，前挡随边角贴合包边）、宽度、伸出长度、前挡高度 |
 | **挂钩（Hook）** | 钥匙、数据线、耳机、剪刀、钳子、锤子、吹风机 | 4 种常用款式（**J型圆弧 / 斜向挂钩 / 双爪挂钩 / 直臂L钩**）、层数、钩宽或双爪间距、伸出长度、前挡高度 |
-| **多孔排架（Tool Rack）** | 螺丝刀架、画笔/刷子架、内六角扳手与批头架 | 层数、宽度、深度、孔数（1~8 孔）、孔径（6~35mm，尺寸与孔径双向自动防干涉联动） |
+| **多孔排架（Tool Rack）** | 螺丝刀架、画笔/刷子架、批头与内六角架 | 层数、宽度、深度、孔数（1~8 孔）、孔径（6~35mm，与板尺寸双向防干涉联动） |
 
-### 预览交互特性
-* **三视角一键切换**：支持 **正面**、**背面卡扣**、**底面** 一键平滑切换，也可直接在画布上点击翻转或横向拖动旋转模型。
-* **智能视角联动**：切换至 U 型架 / 挂钩 / 多孔架时自动转向正面特征；切换「底部通孔」时自动仰视底面，直观确认通孔状态。
-* **实时输入同步**：滑块拖动、步进按钮（`+`/`-`）与数字框键盘输入均实时更新 3D 预览与 `.3MF` 下载文件。
+### 2. 为 3D 打印优化的交互与工程细节
+* **卡扣自动垂直居中 + 45° 免支撑倒角**：任意高度下卡扣均自动水平/垂直居中，离开热床的卡扣自动带 45° 底面倒角，无需支撑。
+* **卡扣公差微调（高级设置）**：支持 `-0.20mm ~ +0.20mm`（`0.05mm` 步进）微调卡扣松紧，适配不同 3D 打印机与耗材（PLA / PETG / ABS）的收缩率差异。
+* **双格式一键导出**：同时支持 **`.3MF`** 与 **`.STL`** 二进制导出。
+* **参数链接分享**：点击「复制配置链接」可将当前形状与全部尺寸编码到 URL 中，方便在社区分享或收藏配置。
+* **中 / EN 双语界面 & 三视角预览**：支持界面中英文一键切换，以及 **正面 / 背面卡扣 / 底面** 三视角平滑切换。
 
 ---
 
@@ -31,31 +51,32 @@
 环境要求：Node.js 18+
 
 ```bash
-# 安装依赖
+git clone https://github.com/Nier1316/SKAPA_Enhance.git
+cd SKAPA_Enhance
 npm install
-
-# 启动本地开发服务器（默认 http://localhost:5173/）
-npm run dev
-
-# 类型检查与生产构建（输出至 dist/）
-npm run build
+npm run dev      # 启动本地开发服务器（http://localhost:5173/）
+npm run build    # TypeScript 类型检查 + 生产构建
+npm run format   # Prettier 格式化
 ```
 
 ---
 
 ## 3D 打印切片建议
 
-1. **摆放方向**：导出 `.3MF` 默认底面贴合热床（`Z = 0`），直接切片即可，**无需开启支撑（Supports: None）**（多层 SKÅDIS 卡扣已内置 45° 免支撑倒角）。
+1. **摆放方向**：导出模型默认底面贴合热床（`Z = 0`），直接切片即可，**无需开启支撑（Supports: None）**。
 2. **推荐层高**：`0.2mm`（`0.2mm ~ 0.28mm` 均可）。
-3. **耗材与强度**：
-   * 普通收纳盒、笔筒使用 **PLA** 即可；
-   * 承重挂钩、耳机托架或经常拔插的工具排架建议使用 **PETG / PLA+ / ABS**，墙数（Wall Loops）建议设为 `3~4` 层。
+3. **耗材与强度**：普通收纳盒用 **PLA** 即可；承重挂钩、耳机托架、工具排架建议使用 **PETG / PLA+ / ABS**，墙数（Wall Loops）建议 `3~4` 层。
+4. **公差微调**：如果打印后卡扣偏紧，可将「高级打印设置 → 卡扣公差」调至 `-0.05mm` 或 `-0.10mm`；若偏松则调为正值。
 
 ---
 
-## 技术栈与致谢
+## 参与贡献
 
-* **几何布尔内核**：[manifold-3d](https://github.com/elalish/manifold)（WebAssembly CSG）
-* **渲染管线**：[Three.js](https://threejs.org/)（正交说明书风格描边后处理管线）
-* **3MF 导出**：[@jscadui/3mf-export](https://github.com/jscadui/jscadui) + [fflate](https://github.com/101arrowz/fflate)
-* **上游原作者**：[Nicolas Mattia — nmattia/skapa](https://github.com/nmattia/skapa)
+欢迎提交 Issue 或 Pull Request！详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+
+---
+
+## 致谢与版权说明
+
+* 本项目基于 [Nicolas Mattia](https://nmattia.com) 开源的 [nmattia/skapa](https://github.com/nmattia/skapa) 扩展开发，保留其原始核心渲染管线与 SKÅDIS 卡扣几何基础，并在此之上扩展了多形状建模、公差调节、STL 导出、双语界面与链接分享等功能。
+* 注：上游仓库 `nmattia/skapa` 暂未声明开源许可证文件；在使用或二次分发本仓库代码时，请同时尊重上游原作者的版权声明。

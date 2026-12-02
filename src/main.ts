@@ -24,6 +24,7 @@ import {
   viewBar,
   type ViewPreset,
 } from "./controls";
+import { STRINGS, type Lang } from "./i18n";
 
 /// REACTIVE STATE (updates .latest BEFORE notifying listeners)
 
@@ -140,19 +141,102 @@ const START_HOLE_DIAMETER = 12;
 const MIN_HOLE_DIAMETER = 6;
 const MAX_HOLE_DIAMETER = 35;
 
+const START_CLIP_TOLERANCE = 0;
+const MIN_CLIP_TOLERANCE = -0.2;
+const MAX_CLIP_TOLERANCE = 0.2;
+
 /// STATE
 
-const shape = new State<ShapeType>("box");
-const levels = new State(START_LEVELS);
-const cylinderHeight = new State(START_HEIGHT);
-const cylinderWall = new State(START_WALL);
-const innerWidth = new State(START_INNER_WIDTH);
-const innerDepth = new State(START_INNER_DEPTH);
-const openBottom = new State(false);
-const dividers = new State(START_DIVIDERS);
-const cornerStyle = new State<CornerStyle>("square");
-const hookStyle = new State<HookStyle>("j-hook");
-const holeCount = new State(START_HOLE_COUNT);
+const urlParams = new URLSearchParams(window.location.search);
+const initialLang: Lang =
+  urlParams.get("lang") === "en"
+    ? "en"
+    : urlParams.get("lang") === "zh"
+      ? "zh"
+      : "zh";
+
+const VALID_SHAPES: ReadonlyArray<ShapeType> = [
+  "box",
+  "cylinder",
+  "cradle",
+  "bracket",
+  "hook",
+  "rack",
+];
+const VALID_CORNERS: ReadonlyArray<CornerStyle> = [
+  "square",
+  "rounded",
+  "chamfered",
+];
+const VALID_HOOKS: ReadonlyArray<HookStyle> = [
+  "j-hook",
+  "angled",
+  "double",
+  "l-hook",
+];
+
+function readNum(
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+  isFloat: boolean = false,
+): number {
+  const raw = urlParams.get(key);
+  if (raw === null) return fallback;
+  const v = isFloat ? parseFloat(raw) : parseInt(raw, 10);
+  return Number.isNaN(v) ? fallback : Math.max(min, Math.min(max, v));
+}
+
+const initialShape = (
+  VALID_SHAPES.includes(urlParams.get("shape") as ShapeType)
+    ? urlParams.get("shape")
+    : "box"
+) as ShapeType;
+const initialCorner = (
+  VALID_CORNERS.includes(urlParams.get("cs") as CornerStyle)
+    ? urlParams.get("cs")
+    : "square"
+) as CornerStyle;
+const initialHook = (
+  VALID_HOOKS.includes(urlParams.get("hs") as HookStyle)
+    ? urlParams.get("hs")
+    : "j-hook"
+) as HookStyle;
+
+const lang = new State<Lang>(initialLang);
+const shape = new State<ShapeType>(initialShape);
+const levels = new State(readNum("lv", START_LEVELS, MIN_LEVELS, MAX_LEVELS));
+const cylinderHeight = new State(
+  readNum("h", START_HEIGHT, MIN_CYLINDER_HEIGHT, MAX_CYLINDER_HEIGHT),
+);
+const cylinderWall = new State(
+  readNum("wall", START_WALL, MIN_CYLINDER_WALL, MAX_CYLINDER_WALL, true),
+);
+const innerWidth = new State(
+  readNum("w", START_INNER_WIDTH, MIN_CYLINDER_INNER_DIA, MAX_INNER_WIDTH),
+);
+const innerDepth = new State(
+  readNum("d", START_INNER_DEPTH, MIN_INNER_DEPTH, MAX_INNER_DEPTH),
+);
+const openBottom = new State(urlParams.get("ob") === "1");
+const dividers = new State(
+  readNum("div", START_DIVIDERS, MIN_DIVIDERS, MAX_DIVIDERS),
+);
+const cornerStyle = new State<CornerStyle>(initialCorner);
+const hookStyle = new State<HookStyle>(initialHook);
+const holeCount = new State(
+  readNum("hc", START_HOLE_COUNT, MIN_HOLE_COUNT, MAX_HOLE_COUNT),
+);
+const clipTolerance = new State(
+  readNum(
+    "tol",
+    START_CLIP_TOLERANCE,
+    MIN_CLIP_TOLERANCE,
+    MAX_CLIP_TOLERANCE,
+    true,
+  ),
+);
 
 const modelDimensions = {
   height: new State(START_HEIGHT),
@@ -161,9 +245,15 @@ const modelDimensions = {
   radius: new State(START_RADIUS),
   wall: new State(START_WALL),
   bottom: new State(START_BOTTOM),
-  slotPercent: new State(START_SLOT_PERCENT),
-  lipHeight: new State(START_LIP_HEIGHT),
-  holeDiameter: new State(START_HOLE_DIAMETER),
+  slotPercent: new State(
+    readNum("slot", START_SLOT_PERCENT, MIN_SLOT_PERCENT, MAX_SLOT_PERCENT),
+  ),
+  lipHeight: new State(
+    readNum("lip", START_LIP_HEIGHT, MIN_LIP_HEIGHT, MAX_LIP_HEIGHT),
+  ),
+  holeDiameter: new State(
+    readNum("hd", START_HOLE_DIAMETER, MIN_HOLE_DIAMETER, MAX_HOLE_DIAMETER),
+  ),
 };
 
 // Sync height, wall, bottom, outer width, and outer depth from primary user states
@@ -326,22 +416,23 @@ function currentTargetParams(): ModelParams {
     hookStyle: hookStyle.latest,
     holeCount: holeCount.latest,
     holeDiameter: modelDimensions.holeDiameter.latest,
+    clipTolerance: clipTolerance.latest,
   };
 }
 
 function scheduleTmfUpdate() {
   const p = currentTargetParams();
-  let filename: string;
+  let baseName: string;
   if (p.shape === "cylinder") {
-    filename = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}.3mf`;
+    baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}`;
   } else if (p.shape === "bracket") {
-    filename = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+    baseName = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
   } else if (p.shape === "hook") {
-    filename = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+    baseName = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
   } else {
-    filename = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+    baseName = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
   }
-  tmfLoader.load(buildModel(p), filename);
+  tmfLoader.load(buildModel(p), baseName);
 }
 
 State.watch(
@@ -361,6 +452,7 @@ State.watch(
     hookStyle,
     holeCount,
     modelDimensions.holeDiameter,
+    clipTolerance,
   ],
   scheduleTmfUpdate,
 );
@@ -417,15 +509,15 @@ targetCameraZ.addListener((z) => {
 /// ANIMATIONS
 
 const animations = {
-  height: new Animate(START_HEIGHT),
-  width: new Animate(START_INNER_WIDTH + 2 * START_WALL),
-  depth: new Animate(START_INNER_DEPTH + 2 * START_WALL),
-  radius: new Animate(START_RADIUS),
-  wall: new Animate(START_WALL),
-  bottom: new Animate(START_BOTTOM),
-  slotPercent: new Animate(START_SLOT_PERCENT),
-  lipHeight: new Animate(START_LIP_HEIGHT),
-  holeDiameter: new Animate(START_HOLE_DIAMETER),
+  height: new Animate(modelDimensions.height.latest),
+  width: new Animate(modelDimensions.width.latest),
+  depth: new Animate(modelDimensions.depth.latest),
+  radius: new Animate(modelDimensions.radius.latest),
+  wall: new Animate(modelDimensions.wall.latest),
+  bottom: new Animate(modelDimensions.bottom.latest),
+  slotPercent: new Animate(modelDimensions.slotPercent.latest),
+  lipHeight: new Animate(modelDimensions.lipHeight.latest),
+  holeDiameter: new Animate(modelDimensions.holeDiameter.latest),
 };
 
 ANIMATED_DIMS.forEach((dim) =>
@@ -435,7 +527,15 @@ ANIMATED_DIMS.forEach((dim) =>
 );
 
 // Discrete parameter changes trigger immediate model reload
-[shape, openBottom, dividers, cornerStyle, hookStyle, holeCount].forEach((d) =>
+[
+  shape,
+  openBottom,
+  dividers,
+  cornerStyle,
+  hookStyle,
+  holeCount,
+  clipTolerance,
+].forEach((d) =>
   d.addListener(() => {
     reloadModelNeeded = true;
   }),
@@ -443,7 +543,10 @@ ANIMATED_DIMS.forEach((dim) =>
 
 /// DOM
 
-const link = document.querySelector("#download") as HTMLAnchorElement;
+const link3mf = document.querySelector("#download-3mf") as HTMLAnchorElement;
+const linkStl = document.querySelector("#download-stl") as HTMLAnchorElement;
+const shareBtn = document.querySelector("#share-link") as HTMLButtonElement;
+const langBtn = document.querySelector("#lang-toggle") as HTMLButtonElement;
 const partSection = document.querySelector("#part") as HTMLDivElement;
 const controls = document.querySelector("#controls") as HTMLDivElement;
 
@@ -663,6 +766,33 @@ const openBottomCtrl = toggleControl("open-bottom", {
 });
 controls.append(openBottomCtrl.wrapper);
 
+// 10. Advanced print settings collapsible (Clip fit tolerance)
+const advDetails = document.createElement("details");
+advDetails.className = "advanced-section";
+if (clipTolerance.latest !== 0) {
+  advDetails.open = true;
+}
+const advSummary = document.createElement("summary");
+advSummary.textContent = STRINGS[lang.latest].labels.advanced;
+advDetails.append(advSummary);
+
+const clipTolCtrl = rangeControl("clip-tol", {
+  name: STRINGS[lang.latest].labels.clipTolerance,
+  min: String(MIN_CLIP_TOLERANCE),
+  max: String(MAX_CLIP_TOLERANCE),
+  sliderMin: String(MIN_CLIP_TOLERANCE),
+  sliderMax: String(MAX_CLIP_TOLERANCE),
+  step: "0.05",
+});
+advDetails.append(clipTolCtrl.wrapper);
+
+const advHint = document.createElement("p");
+advHint.className = "advanced-hint";
+advHint.textContent = STRINGS[lang.latest].labels.clipToleranceHint;
+advDetails.append(advHint);
+
+controls.append(advDetails);
+
 function minInnerWidthForCurrentShape(): number {
   if (shape.latest === "cylinder") {
     return MIN_CYLINDER_INNER_DIA;
@@ -713,6 +843,7 @@ function updateWidthBoundsForShape() {
 
 // Show/hide controls & adapt labels per shape
 function syncShapeUI(s: ShapeType) {
+  const t = STRINGS[lang.latest];
   shapeCtrl.setActive(s);
 
   const show = (el: HTMLElement, visible: boolean) => {
@@ -720,22 +851,24 @@ function syncShapeUI(s: ShapeType) {
   };
 
   if (s === "cylinder") {
-    widthCtrl.label.textContent = "内径";
+    widthCtrl.label.textContent = t.labels.innerDiameter;
   } else if (s === "hook") {
     widthCtrl.label.textContent =
-      hookStyle.latest === "double" ? "爪距" : "钩宽";
+      hookStyle.latest === "double"
+        ? t.labels.prongSpacing
+        : t.labels.hookWidth;
   } else if (s === "bracket" || s === "rack") {
-    widthCtrl.label.textContent = "宽度";
+    widthCtrl.label.textContent = t.labels.width;
   } else {
-    widthCtrl.label.textContent = "内宽";
+    widthCtrl.label.textContent = t.labels.innerWidth;
   }
 
   if (s === "bracket" || s === "hook") {
-    depthCtrl.label.textContent = "伸出";
+    depthCtrl.label.textContent = t.labels.reach;
   } else if (s === "rack") {
-    depthCtrl.label.textContent = "深度";
+    depthCtrl.label.textContent = t.labels.depth;
   } else {
-    depthCtrl.label.textContent = "内深";
+    depthCtrl.label.textContent = t.labels.innerDepth;
   }
 
   show(cornerStyleCtrl.wrapper, s === "bracket");
@@ -760,6 +893,61 @@ function syncShapeUI(s: ShapeType) {
   updateWidthBoundsForShape();
 }
 
+function applyLanguage(l: Lang) {
+  const t = STRINGS[l];
+  document.documentElement.lang = l === "zh" ? "zh-CN" : "en";
+  document.title = t.pageTitle;
+  langBtn.textContent = t.actions.langSwitch;
+
+  shapeCtrl.setLabels(t.shapes);
+  cornerStyleCtrl.setLabels(t.labels.cornerStyle, t.corners);
+  hookStyleCtrl.setLabels(t.labels.hookStyle, t.hooks);
+  viewCtrl.setLabels(t.views);
+
+  levelsCtrl.label.textContent = t.labels.levels;
+  cylHeightCtrl.label.textContent = t.labels.height;
+  cylWallCtrl.label.textContent = t.labels.wall;
+  dividersCtrl.label.textContent = t.labels.dividers;
+  slotCtrl.label.textContent = t.labels.slot;
+  lipCtrl.label.textContent = t.labels.lip;
+  holeCountCtrl.label.textContent = t.labels.holeCount;
+  holeDiaCtrl.label.textContent = t.labels.holeDiameter;
+  openBottomCtrl.label.textContent = t.labels.openBottom;
+
+  advSummary.textContent = t.labels.advanced;
+  clipTolCtrl.label.textContent = t.labels.clipTolerance;
+  advHint.textContent = t.labels.clipToleranceHint;
+
+  link3mf.textContent = t.actions.download3mf;
+  linkStl.textContent = t.actions.downloadStl;
+  shareBtn.textContent = t.actions.shareLink;
+
+  const usageTitle = document.querySelector("#about-usage-title");
+  const usageBody = document.querySelector("#about-usage-body");
+  const implTitle = document.querySelector("#about-impl-title");
+  const implBody = document.querySelector("#about-impl-body");
+  const creditTitle = document.querySelector("#about-credit-title");
+  const creditBody = document.querySelector("#about-credit-body");
+
+  if (usageTitle) usageTitle.textContent = t.about.usageTitle;
+  if (usageBody) usageBody.textContent = t.about.usageBody;
+  if (implTitle) implTitle.textContent = t.about.implTitle;
+  if (implBody) {
+    implBody.innerHTML = `${t.about.implBodyPrefix} <a target="_blank" rel="noopener noreferrer" href="https://github.com/elalish/manifold">Manifold</a> ${t.about.implBodyMid} <a target="_blank" rel="noopener noreferrer" href="https://threejs.org/">Three.js</a> ${t.about.implBodyEnd} <a target="_blank" rel="noopener noreferrer" href="https://github.com/Nier1316/SKAPA_Enhance">Nier1316/SKAPA_Enhance</a>`;
+  }
+  if (creditTitle) creditTitle.textContent = t.about.creditTitle;
+  if (creditBody) {
+    creditBody.innerHTML = `${t.about.creditPrefix} <a target="_blank" rel="noopener noreferrer" href="https://nmattia.com">Nicolas Mattia</a> ${t.about.creditMid} <a target="_blank" rel="noopener noreferrer" href="https://github.com/nmattia/skapa">nmattia/skapa</a> ${t.about.creditEnd}`;
+  }
+
+  syncShapeUI(shape.latest);
+}
+
+langBtn.addEventListener("click", () => {
+  lang.send(lang.latest === "zh" ? "en" : "zh");
+});
+
+lang.addListener(applyLanguage);
 shape.addListener(syncShapeUI);
 
 // Helper to bind a numeric State with both range and number inputs (supports integer & float steps)
@@ -965,6 +1153,75 @@ bindRangeAndNumber(
   },
 );
 
+// Clip fit tolerance
+bindRangeAndNumber(
+  clipTolCtrl,
+  clipTolerance,
+  (v) => {
+    const rounded = Math.round(v * 100) / 100;
+    return Math.max(MIN_CLIP_TOLERANCE, Math.min(rounded, MAX_CLIP_TOLERANCE));
+  },
+  undefined,
+  true,
+);
+
+// Shareable URL builder
+function buildShareUrl(): string {
+  const params = new URLSearchParams();
+  const s = shape.latest;
+  params.set("shape", s);
+  if (lang.latest !== "zh") params.set("lang", lang.latest);
+  if (s === "cylinder") {
+    params.set("h", String(cylinderHeight.latest));
+    params.set("wall", String(cylinderWall.latest));
+  } else {
+    params.set("lv", String(levels.latest));
+  }
+  params.set("w", String(innerWidth.latest));
+  if (s !== "cylinder") params.set("d", String(innerDepth.latest));
+  if (s === "box" && dividers.latest > 0)
+    params.set("div", String(dividers.latest));
+  if (s === "cradle")
+    params.set("slot", String(modelDimensions.slotPercent.latest));
+  if (s === "bracket") {
+    params.set("cs", cornerStyle.latest);
+    params.set("lip", String(modelDimensions.lipHeight.latest));
+  }
+  if (s === "hook") {
+    params.set("hs", hookStyle.latest);
+    if (hookStyle.latest !== "angled") {
+      params.set("lip", String(modelDimensions.lipHeight.latest));
+    }
+  }
+  if (s === "rack") {
+    params.set("hc", String(holeCount.latest));
+    params.set("hd", String(modelDimensions.holeDiameter.latest));
+  }
+  if (
+    (s === "box" || s === "cylinder" || s === "cradle") &&
+    openBottom.latest
+  ) {
+    params.set("ob", "1");
+  }
+  if (clipTolerance.latest !== 0) {
+    params.set("tol", String(clipTolerance.latest));
+  }
+  const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  return url;
+}
+
+let shareResetTimer: number | undefined;
+shareBtn.addEventListener("click", () => {
+  const url = buildShareUrl();
+  window.history.replaceState(null, "", url);
+  navigator.clipboard?.writeText(url).catch(() => {});
+  shareBtn.textContent = STRINGS[lang.latest].actions.copied;
+  if (shareResetTimer !== undefined) window.clearTimeout(shareResetTimer);
+  shareResetTimer = window.setTimeout(() => {
+    shareBtn.textContent = STRINGS[lang.latest].actions.shareLink;
+  }, 2000);
+});
+
 // Open bottom toggle — switch to bottom view so user immediately sees bottom opening/closing
 openBottom.addListener((checked) => {
   openBottomCtrl.input.checked = checked;
@@ -986,6 +1243,7 @@ openBottomCtrl.input.addEventListener("change", () => {
   lipCtrl.input,
   holeCountCtrl.input,
   holeDiaCtrl.input,
+  clipTolCtrl.input,
 ].forEach((input) => {
   input.addEventListener("focus", () => {
     input.select();
@@ -1120,13 +1378,22 @@ const forgetMouse = () => {
 
 let modelLoadStarted: undefined | DOMHighResTimeStamp;
 
+let prevTmfUrl: string | undefined;
+let prevStlUrl: string | undefined;
+
 function loop(nowMillis: DOMHighResTimeStamp) {
   requestAnimationFrame(loop);
 
-  const newTmf = tmfLoader.take();
-  if (newTmf !== undefined) {
-    link.href = URL.createObjectURL(newTmf.blob);
-    link.download = newTmf.filename;
+  const exported = tmfLoader.take();
+  if (exported !== undefined) {
+    if (prevTmfUrl) URL.revokeObjectURL(prevTmfUrl);
+    if (prevStlUrl) URL.revokeObjectURL(prevStlUrl);
+    prevTmfUrl = URL.createObjectURL(exported.tmfBlob);
+    prevStlUrl = URL.createObjectURL(exported.stlBlob);
+    link3mf.href = prevTmfUrl;
+    link3mf.download = exported.tmfFilename;
+    linkStl.href = prevStlUrl;
+    linkStl.download = exported.stlFilename;
   }
 
   const rotationUpdated = rotation.update();
@@ -1176,6 +1443,7 @@ function loop(nowMillis: DOMHighResTimeStamp) {
         hookStyle: hookStyle.latest,
         holeCount: holeCount.latest,
         holeDiameter: animations.holeDiameter.current,
+        clipTolerance: clipTolerance.latest,
       },
       seq,
     )

@@ -1,0 +1,32 @@
+name: Bug / 3D 打印公差反馈 (Bug / Fit Report)
+description: 反馈网页 Bug、几何体异常或 3D 打印装机公差问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 (Description)
+      description: 清晰描述遇到的问题（例如某个参数组合下模型异常、导出失败或卡扣过紧/过松）
+    validations:
+      required: true
+  - type: input
+    id: share_url
+    attributes:
+      label: 参数分享链接 (Share Link)
+      description: 点击网页中的「复制配置链接 / Share Link」粘贴到此处，方便直接复现
+      placeholder: "https://nier1316.github.io/SKAPA_Enhance/?shape=..."
+  - type: dropdown
+    id: print_fit
+    attributes:
+      label: 如为实物打印问题，卡扣松紧度如何？(Clip Fit)
+      options:
+        - 不涉及实物打印 (Not a print issue)
+        - 卡扣偏紧 / 难卡入 (Too tight)
+        - 卡扣偏松 / 晃动 (Too loose)
+        - 支撑或打印结构异常 (Printability / overhang issue)
+  - type: input
+    id: printer_env
+    attributes:
+      label: 打印环境 (Printer / Filament / Layer Height)
+      placeholder: "例：Bambu Lab A1 / PETG / 0.2mm / 卡扣公差 0mm"

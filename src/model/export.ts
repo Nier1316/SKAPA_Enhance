@@ -82,6 +82,76 @@ export function exportManifold(manifold: Manifold): Blob {
   });
 }
 
+export function exportStl(manifold: Manifold): Blob {
+  const m = manifold.getMesh();
+  const triCount = m.triVerts.length / 3;
+  const numProp = m.numProp;
+  const buffer = new ArrayBuffer(84 + triCount * 50);
+  const view = new DataView(buffer);
+
+  // 80-byte ASCII header
+  const header = "SKAPA Enhance binary STL";
+  for (let i = 0; i < header.length; i++) {
+    view.setUint8(i, header.charCodeAt(i));
+  }
+  view.setUint32(80, triCount, true);
+
+  let offset = 84;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = m.triVerts[t * 3 + 0] * numProp;
+    const i1 = m.triVerts[t * 3 + 1] * numProp;
+    const i2 = m.triVerts[t * 3 + 2] * numProp;
+
+    const x0 = m.vertProperties[i0],
+      y0 = m.vertProperties[i0 + 1],
+      z0 = m.vertProperties[i0 + 2];
+    const x1 = m.vertProperties[i1],
+      y1 = m.vertProperties[i1 + 1],
+      z1 = m.vertProperties[i1 + 2];
+    const x2 = m.vertProperties[i2],
+      y2 = m.vertProperties[i2 + 1],
+      z2 = m.vertProperties[i2 + 2];
+
+    const ux = x1 - x0,
+      uy = y1 - y0,
+      uz = z1 - z0;
+    const vx = x2 - x0,
+      vy = y2 - y0,
+      vz = z2 - z0;
+
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 0) {
+      nx /= len;
+      ny /= len;
+      nz /= len;
+    }
+
+    view.setFloat32(offset, nx, true);
+    view.setFloat32(offset + 4, ny, true);
+    view.setFloat32(offset + 8, nz, true);
+
+    view.setFloat32(offset + 12, x0, true);
+    view.setFloat32(offset + 16, y0, true);
+    view.setFloat32(offset + 20, z0, true);
+
+    view.setFloat32(offset + 24, x1, true);
+    view.setFloat32(offset + 28, y1, true);
+    view.setFloat32(offset + 32, z1, true);
+
+    view.setFloat32(offset + 36, x2, true);
+    view.setFloat32(offset + 40, y2, true);
+    view.setFloat32(offset + 44, z2, true);
+
+    view.setUint16(offset + 48, 0, true);
+    offset += 50;
+  }
+
+  return new Blob([buffer], { type: "model/stl" });
+}
+
 export function mesh2geometry(manifold: Manifold): THREE.BufferGeometry {
   const mesh = manifold.getMesh();
   const geometry = new THREE.BufferGeometry();
