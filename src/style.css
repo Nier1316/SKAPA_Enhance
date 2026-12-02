@@ -201,16 +201,22 @@ footer {
 /* Shape selector */
 .shape-selector {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.4em;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.35em;
+}
+
+@media (width < 600px) {
+  .shape-selector {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .shape-btn {
   background: white;
   color: black;
   border: 2px solid black;
-  padding: 0.5em 0.25em;
-  font-size: 0.9em;
+  padding: 0.5em 0.2em;
+  font-size: 0.85em;
   font-weight: bold;
   cursor: pointer;
   transition:
@@ -223,6 +229,48 @@ footer {
 }
 
 .shape-btn.active {
+  background: black;
+  color: white;
+}
+
+/* Option group (corner style / hook style) */
+.option-group-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+
+.option-group-wrapper > label {
+  min-width: 4em;
+}
+
+.option-group-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  flex: 1;
+}
+
+.option-btn {
+  flex: 1;
+  min-width: 3.6em;
+  background: white;
+  color: black;
+  border: 1.5px solid black;
+  padding: 0.35em 0.45em;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.option-btn:hover {
+  background: #eeeeee;
+}
+
+.option-btn.active {
   background: black;
   color: white;
 }

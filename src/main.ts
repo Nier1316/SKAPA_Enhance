@@ -6,6 +6,8 @@ import { Renderer } from "./rendering/renderer";
 import {
   CLIP_HEIGHT,
   buildModel,
+  type CornerStyle,
+  type HookStyle,
   type ModelParams,
   type ShapeType,
 } from "./model/manifold";
@@ -14,6 +16,7 @@ import { TMFLoader } from "./model/load";
 import { Animate, immediate } from "./animate";
 
 import {
+  optionGroup,
   rangeControl,
   shapeSelector,
   stepper,
@@ -96,6 +99,8 @@ const BOTTOM_CAMERA_Z = -230;
 
 const START_RADIUS = 6;
 const START_WALL = 2;
+const MIN_CYLINDER_WALL = 1;
+const MAX_CYLINDER_WALL = 15;
 const START_BOTTOM = 3;
 
 const START_LEVELS = 2;
@@ -103,14 +108,17 @@ const MIN_LEVELS = 1;
 const MAX_LEVELS = 5;
 const START_HEIGHT =
   START_LEVELS * CLIP_HEIGHT + (START_LEVELS - 1) * (40 - CLIP_HEIGHT);
+const MIN_CYLINDER_HEIGHT = CLIP_HEIGHT;
+const MAX_CYLINDER_HEIGHT = 200;
 
-const START_WIDTH = 80;
-const MIN_WIDTH = 16;
-const MAX_WIDTH = 304;
+const START_INNER_WIDTH = 76;
+const MIN_INNER_WIDTH = 12;
+const MIN_CYLINDER_INNER_DIA = 6;
+const MAX_INNER_WIDTH = 300;
 
-const START_DEPTH = 60;
-const MIN_DEPTH = 16;
-const MAX_DEPTH = 204;
+const START_INNER_DEPTH = 56;
+const MIN_INNER_DEPTH = 12;
+const MAX_INNER_DEPTH = 200;
 
 const START_DIVIDERS = 0;
 const MIN_DIVIDERS = 0;
@@ -136,14 +144,20 @@ const MAX_HOLE_DIAMETER = 35;
 
 const shape = new State<ShapeType>("box");
 const levels = new State(START_LEVELS);
+const cylinderHeight = new State(START_HEIGHT);
+const cylinderWall = new State(START_WALL);
+const innerWidth = new State(START_INNER_WIDTH);
+const innerDepth = new State(START_INNER_DEPTH);
 const openBottom = new State(false);
 const dividers = new State(START_DIVIDERS);
+const cornerStyle = new State<CornerStyle>("square");
+const hookStyle = new State<HookStyle>("j-hook");
 const holeCount = new State(START_HOLE_COUNT);
 
 const modelDimensions = {
-  height: levels.map((x) => x * CLIP_HEIGHT + (x - 1) * (40 - CLIP_HEIGHT)),
-  width: new State(START_WIDTH),
-  depth: new State(START_DEPTH),
+  height: new State(START_HEIGHT),
+  width: new State(START_INNER_WIDTH + 2 * START_WALL),
+  depth: new State(START_INNER_DEPTH + 2 * START_WALL),
   radius: new State(START_RADIUS),
   wall: new State(START_WALL),
   bottom: new State(START_BOTTOM),
@@ -152,27 +166,49 @@ const modelDimensions = {
   holeDiameter: new State(START_HOLE_DIAMETER),
 };
 
-const innerWidth = new State(START_WIDTH - 2 * START_WALL);
-State.watch([modelDimensions.wall, modelDimensions.width], () => {
-  innerWidth.send(
-    modelDimensions.width.latest - 2 * modelDimensions.wall.latest,
+// Sync height, wall, bottom, outer width, and outer depth from primary user states
+State.watch([shape, levels, cylinderHeight], () => {
+  if (shape.latest === "cylinder") {
+    modelDimensions.height.send(cylinderHeight.latest);
+  } else {
+    const lv = levels.latest;
+    modelDimensions.height.send(
+      lv * CLIP_HEIGHT + (lv - 1) * (40 - CLIP_HEIGHT),
+    );
+  }
+});
+
+State.watch([shape, cylinderWall], () => {
+  if (shape.latest === "cylinder") {
+    modelDimensions.wall.send(cylinderWall.latest);
+    modelDimensions.bottom.send(
+      Math.max(START_BOTTOM, Math.min(cylinderWall.latest, 8)),
+    );
+  } else {
+    modelDimensions.wall.send(START_WALL);
+    modelDimensions.bottom.send(START_BOTTOM);
+  }
+});
+
+State.watch([innerWidth, modelDimensions.wall], () => {
+  modelDimensions.width.send(
+    innerWidth.latest + 2 * modelDimensions.wall.latest,
   );
 });
 
-const innerDepth = new State(START_DEPTH - 2 * START_WALL);
-State.watch([modelDimensions.wall, modelDimensions.depth], () => {
-  innerDepth.send(
-    modelDimensions.depth.latest - 2 * modelDimensions.wall.latest,
+State.watch([innerDepth, modelDimensions.wall], () => {
+  modelDimensions.depth.send(
+    innerDepth.latest + 2 * modelDimensions.wall.latest,
   );
 });
 
 // Rack constraint helpers (match manifold.ts toolRack math)
-function rackMinOuterWidth(count: number, dia: number): number {
-  return count * dia + (count - 1) * 4 + 14;
+function rackMinInnerWidth(count: number, dia: number): number {
+  return count * dia + (count - 1) * 4 + 14 - 2 * modelDimensions.wall.latest;
 }
 
-function rackMinOuterDepth(dia: number): number {
-  return dia + 10 + 2 * modelDimensions.wall.latest;
+function rackMinInnerDepth(dia: number): number {
+  return dia + 10;
 }
 
 let reconcilingRack = false;
@@ -181,9 +217,10 @@ function reconcileRackFromHoles(): void {
   reconcilingRack = true;
   try {
     const count = holeCount.latest;
+    const maxOuterW = MAX_INNER_WIDTH + 2 * modelDimensions.wall.latest;
     const maxAllowedDia = Math.min(
       MAX_HOLE_DIAMETER,
-      Math.floor((MAX_WIDTH - 14 - (count - 1) * 4) / count),
+      Math.floor((maxOuterW - 14 - (count - 1) * 4) / count),
     );
     if (modelDimensions.holeDiameter.latest > maxAllowedDia) {
       modelDimensions.holeDiameter.send(
@@ -191,13 +228,13 @@ function reconcileRackFromHoles(): void {
       );
     }
     const dia = modelDimensions.holeDiameter.latest;
-    const reqW = rackMinOuterWidth(count, dia);
-    const reqD = rackMinOuterDepth(dia);
-    if (modelDimensions.width.latest < reqW) {
-      modelDimensions.width.send(Math.min(MAX_WIDTH, reqW));
+    const reqInnerW = rackMinInnerWidth(count, dia);
+    const reqInnerD = rackMinInnerDepth(dia);
+    if (innerWidth.latest < reqInnerW) {
+      innerWidth.send(Math.min(MAX_INNER_WIDTH, reqInnerW));
     }
-    if (modelDimensions.depth.latest < reqD) {
-      modelDimensions.depth.send(Math.min(MAX_DEPTH, reqD));
+    if (innerDepth.latest < reqInnerD) {
+      innerDepth.send(Math.min(MAX_INNER_DEPTH, reqInnerD));
     }
   } finally {
     reconcilingRack = false;
@@ -209,20 +246,17 @@ function reconcileRackFromSize(): void {
   reconcilingRack = true;
   try {
     const count = holeCount.latest;
-    const absMinW = rackMinOuterWidth(count, MIN_HOLE_DIAMETER);
-    const absMinD = rackMinOuterDepth(MIN_HOLE_DIAMETER);
-    if (modelDimensions.width.latest < absMinW) {
-      modelDimensions.width.send(absMinW);
+    const absMinW = rackMinInnerWidth(count, MIN_HOLE_DIAMETER);
+    const absMinD = rackMinInnerDepth(MIN_HOLE_DIAMETER);
+    if (innerWidth.latest < absMinW) {
+      innerWidth.send(absMinW);
     }
-    if (modelDimensions.depth.latest < absMinD) {
-      modelDimensions.depth.send(absMinD);
+    if (innerDepth.latest < absMinD) {
+      innerDepth.send(absMinD);
     }
-    const maxDiaW = Math.floor(
-      (modelDimensions.width.latest - 14 - (count - 1) * 4) / count,
-    );
-    const maxDiaD = Math.floor(
-      modelDimensions.depth.latest - 10 - 2 * modelDimensions.wall.latest,
-    );
+    const outerW = innerWidth.latest + 2 * modelDimensions.wall.latest;
+    const maxDiaW = Math.floor((outerW - 14 - (count - 1) * 4) / count);
+    const maxDiaD = Math.floor(innerDepth.latest - 10);
     const maxFitDia = Math.max(MIN_HOLE_DIAMETER, Math.min(maxDiaW, maxDiaD));
     if (modelDimensions.holeDiameter.latest > maxFitDia) {
       modelDimensions.holeDiameter.send(maxFitDia);
@@ -288,6 +322,8 @@ function currentTargetParams(): ModelParams {
     dividers: dividers.latest,
     slotPercent: modelDimensions.slotPercent.latest,
     lipHeight: modelDimensions.lipHeight.latest,
+    cornerStyle: cornerStyle.latest,
+    hookStyle: hookStyle.latest,
     holeCount: holeCount.latest,
     holeDiameter: modelDimensions.holeDiameter.latest,
   };
@@ -295,10 +331,16 @@ function currentTargetParams(): ModelParams {
 
 function scheduleTmfUpdate() {
   const p = currentTargetParams();
-  const filename =
-    p.shape === "cylinder"
-      ? `skapa-${p.shape}-d${Math.round(p.width)}-h${Math.round(p.height)}.3mf`
-      : `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+  let filename: string;
+  if (p.shape === "cylinder") {
+    filename = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}.3mf`;
+  } else if (p.shape === "bracket") {
+    filename = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+  } else if (p.shape === "hook") {
+    filename = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+  } else {
+    filename = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}.3mf`;
+  }
   tmfLoader.load(buildModel(p), filename);
 }
 
@@ -315,6 +357,8 @@ State.watch(
     dividers,
     modelDimensions.slotPercent,
     modelDimensions.lipHeight,
+    cornerStyle,
+    hookStyle,
     holeCount,
     modelDimensions.holeDiameter,
   ],
@@ -374,8 +418,8 @@ targetCameraZ.addListener((z) => {
 
 const animations = {
   height: new Animate(START_HEIGHT),
-  width: new Animate(START_WIDTH),
-  depth: new Animate(START_DEPTH),
+  width: new Animate(START_INNER_WIDTH + 2 * START_WALL),
+  depth: new Animate(START_INNER_DEPTH + 2 * START_WALL),
   radius: new Animate(START_RADIUS),
   wall: new Animate(START_WALL),
   bottom: new Animate(START_BOTTOM),
@@ -391,7 +435,7 @@ ANIMATED_DIMS.forEach((dim) =>
 );
 
 // Discrete parameter changes trigger immediate model reload
-[shape, openBottom, dividers, holeCount].forEach((d) =>
+[shape, openBottom, dividers, cornerStyle, hookStyle, holeCount].forEach((d) =>
   d.addListener(() => {
     reloadModelNeeded = true;
   }),
@@ -435,36 +479,89 @@ const shapeCtrl = shapeSelector(shape.latest, (next) => {
   shape.send(next);
 
   // Auto-orient camera so key features of the selected shape face the user
-  if (next === "cradle" || next === "hook" || next === "rack") {
+  if (
+    next === "cradle" ||
+    next === "bracket" ||
+    next === "hook" ||
+    next === "rack"
+  ) {
     targetCameraZ.send(TOP_CAMERA_Z);
     partPositioning.send({ tag: "static", position: 1 });
+  } else if (next === "cylinder") {
+    targetCameraZ.send(TOP_CAMERA_Z);
+    partPositioning.send({ tag: "static", position: 0 });
   } else if (targetCameraZ.latest < 0 && !openBottom.latest) {
     targetCameraZ.send(TOP_CAMERA_Z);
   }
 
   // Apply sensible default proportions when switching into specialized shapes
-  if (next === "hook") {
-    if (modelDimensions.width.latest > 60) modelDimensions.width.send(24);
-    if (modelDimensions.depth.latest > 60) modelDimensions.depth.send(40);
+  if (next === "bracket") {
+    if (innerWidth.latest < 36) innerWidth.send(76);
+    if (innerDepth.latest < 24 || innerDepth.latest > 80) innerDepth.send(46);
+  } else if (next === "hook") {
+    if (hookStyle.latest === "double") {
+      if (innerWidth.latest < 14 || innerWidth.latest > 80) innerWidth.send(28);
+    } else {
+      if (innerWidth.latest > 30) innerWidth.send(10);
+    }
+    if (innerDepth.latest > 60) innerDepth.send(36);
   } else if (next === "cylinder") {
-    if (
-      modelDimensions.width.latest < 30 ||
-      modelDimensions.width.latest > 120
-    ) {
-      modelDimensions.width.send(56);
+    if (innerWidth.latest < 6 || innerWidth.latest > 120) {
+      innerWidth.send(52);
     }
   } else if (next === "rack") {
-    if (modelDimensions.width.latest < 70) modelDimensions.width.send(100);
-    if (modelDimensions.depth.latest > 50) modelDimensions.depth.send(34);
+    if (innerWidth.latest < 66) innerWidth.send(96);
+    if (innerDepth.latest > 46) innerDepth.send(30);
     reconcileRackFromHoles();
   } else {
-    if (modelDimensions.width.latest < 40) modelDimensions.width.send(80);
-    if (modelDimensions.depth.latest < 30) modelDimensions.depth.send(60);
+    if (innerWidth.latest < 36) innerWidth.send(76);
+    if (innerDepth.latest < 26) innerDepth.send(56);
   }
 });
 controls.append(shapeCtrl.wrapper);
 
-// 2. Levels stepper
+// 1b. Bracket corner style selector (直角 / 圆角 / 倒角)
+const cornerStyleCtrl = optionGroup<CornerStyle>(
+  "边角",
+  [
+    { id: "square", label: "直角" },
+    { id: "rounded", label: "圆角" },
+    { id: "chamfered", label: "倒角" },
+  ],
+  cornerStyle.latest,
+  (next) => {
+    cornerStyle.send(next);
+  },
+);
+controls.append(cornerStyleCtrl.wrapper);
+cornerStyle.addListener((val) => cornerStyleCtrl.setActive(val));
+
+// 1c. Hook style selector (J型圆弧 / 斜向挂钩 / 双爪挂钩 / 直臂L钩)
+const hookStyleCtrl = optionGroup<HookStyle>(
+  "款式",
+  [
+    { id: "j-hook", label: "J型圆弧" },
+    { id: "angled", label: "斜向挂钩" },
+    { id: "double", label: "双爪挂钩" },
+    { id: "l-hook", label: "直臂L钩" },
+  ],
+  hookStyle.latest,
+  (next) => {
+    hookStyle.send(next);
+    if (shape.latest === "hook") {
+      if (next === "double") {
+        if (innerWidth.latest < 16) innerWidth.send(28);
+      } else {
+        if (innerWidth.latest > 26) innerWidth.send(10);
+      }
+      syncShapeUI("hook");
+    }
+  },
+);
+controls.append(hookStyleCtrl.wrapper);
+hookStyle.addListener((val) => hookStyleCtrl.setActive(val));
+
+// 2a. Levels stepper (for non-cylinder shapes)
 const levelsCtrl = stepper("levels", {
   label: "层数",
   min: String(MIN_LEVELS),
@@ -472,22 +569,43 @@ const levelsCtrl = stepper("levels", {
 });
 controls.append(levelsCtrl.wrapper);
 
-// 3. Width / Diameter slider
+// 2b. Continuous Height slider (for cylinder)
+const cylHeightCtrl = rangeControl("cyl-height", {
+  name: "高度",
+  min: String(MIN_CYLINDER_HEIGHT),
+  max: String(MAX_CYLINDER_HEIGHT),
+  sliderMin: String(MIN_CYLINDER_HEIGHT),
+  sliderMax: String(MAX_CYLINDER_HEIGHT),
+});
+controls.append(cylHeightCtrl.wrapper);
+
+// 3. Width / Inner Diameter slider
 const widthCtrl = rangeControl("width", {
   name: "内宽",
-  min: String(MIN_WIDTH - 2 * START_WALL),
-  max: String(MAX_WIDTH - 2 * START_WALL),
-  sliderMin: String(MIN_WIDTH - 2 * START_WALL),
+  min: String(MIN_INNER_WIDTH),
+  max: String(MAX_INNER_WIDTH),
+  sliderMin: String(MIN_INNER_WIDTH),
   sliderMax: "200",
 });
 controls.append(widthCtrl.wrapper);
 
+// 3b. Cylinder Wall Thickness slider (0.5mm step)
+const cylWallCtrl = rangeControl("cyl-wall", {
+  name: "壁厚",
+  min: String(MIN_CYLINDER_WALL),
+  max: String(MAX_CYLINDER_WALL),
+  sliderMin: String(MIN_CYLINDER_WALL),
+  sliderMax: String(MAX_CYLINDER_WALL),
+  step: "0.5",
+});
+controls.append(cylWallCtrl.wrapper);
+
 // 4. Depth / Reach slider
 const depthCtrl = rangeControl("depth", {
   name: "内深",
-  min: String(MIN_DEPTH - 2 * START_WALL),
-  max: String(MAX_DEPTH - 2 * START_WALL),
-  sliderMin: String(MIN_DEPTH - 2 * START_WALL),
+  min: String(MIN_INNER_DEPTH),
+  max: String(MAX_INNER_DEPTH),
+  sliderMin: String(MIN_INNER_DEPTH),
   sliderMax: "140",
 });
 controls.append(depthCtrl.wrapper);
@@ -545,24 +663,50 @@ const openBottomCtrl = toggleControl("open-bottom", {
 });
 controls.append(openBottomCtrl.wrapper);
 
-function updateWidthBoundsForShape() {
-  const wall = modelDimensions.wall.latest;
-  if (shape.latest === "rack") {
-    const minInnerW =
-      rackMinOuterWidth(holeCount.latest, MIN_HOLE_DIAMETER) - 2 * wall;
-    const minInnerD = MIN_HOLE_DIAMETER + 10;
-    widthCtrl.range.min = String(minInnerW);
-    widthCtrl.input.min = String(minInnerW);
-    depthCtrl.range.min = String(minInnerD);
-    depthCtrl.input.min = String(minInnerD);
-  } else {
-    const minInnerW = MIN_WIDTH - 2 * wall;
-    const minInnerD = MIN_DEPTH - 2 * wall;
-    widthCtrl.range.min = String(minInnerW);
-    widthCtrl.input.min = String(minInnerW);
-    depthCtrl.range.min = String(minInnerD);
-    depthCtrl.input.min = String(minInnerD);
+function minInnerWidthForCurrentShape(): number {
+  if (shape.latest === "cylinder") {
+    return MIN_CYLINDER_INNER_DIA;
   }
+  if (shape.latest === "hook") {
+    return hookStyle.latest === "double" ? 10 : 6;
+  }
+  if (shape.latest === "rack") {
+    return rackMinInnerWidth(holeCount.latest, MIN_HOLE_DIAMETER);
+  }
+  return MIN_INNER_WIDTH;
+}
+
+function maxInnerWidthForCurrentShape(): number {
+  if (shape.latest === "hook") {
+    return hookStyle.latest === "double" ? 100 : 36;
+  }
+  return MAX_INNER_WIDTH;
+}
+
+function updateWidthBoundsForShape() {
+  const minInnerW = minInnerWidthForCurrentShape();
+  const maxInnerW = maxInnerWidthForCurrentShape();
+  const sliderMaxW =
+    shape.latest === "hook" ? maxInnerW : Math.min(200, maxInnerW);
+  const minInnerD =
+    shape.latest === "rack" ? MIN_HOLE_DIAMETER + 10 : MIN_INNER_DEPTH;
+
+  widthCtrl.range.min = String(minInnerW);
+  widthCtrl.range.max = String(sliderMaxW);
+  widthCtrl.input.min = String(minInnerW);
+  widthCtrl.input.max = String(maxInnerW);
+  depthCtrl.range.min = String(minInnerD);
+  depthCtrl.input.min = String(minInnerD);
+
+  if (innerWidth.latest < minInnerW) {
+    innerWidth.send(minInnerW);
+  } else if (innerWidth.latest > maxInnerW) {
+    innerWidth.send(maxInnerW);
+  }
+  if (innerDepth.latest < minInnerD) {
+    innerDepth.send(minInnerD);
+  }
+
   widthCtrl.range.value = String(innerWidth.latest);
   depthCtrl.range.value = String(innerDepth.latest);
 }
@@ -577,13 +721,16 @@ function syncShapeUI(s: ShapeType) {
 
   if (s === "cylinder") {
     widthCtrl.label.textContent = "内径";
-  } else if (s === "hook" || s === "rack") {
+  } else if (s === "hook") {
+    widthCtrl.label.textContent =
+      hookStyle.latest === "double" ? "爪距" : "钩宽";
+  } else if (s === "bracket" || s === "rack") {
     widthCtrl.label.textContent = "宽度";
   } else {
     widthCtrl.label.textContent = "内宽";
   }
 
-  if (s === "hook") {
+  if (s === "bracket" || s === "hook") {
     depthCtrl.label.textContent = "伸出";
   } else if (s === "rack") {
     depthCtrl.label.textContent = "深度";
@@ -591,10 +738,18 @@ function syncShapeUI(s: ShapeType) {
     depthCtrl.label.textContent = "内深";
   }
 
+  show(cornerStyleCtrl.wrapper, s === "bracket");
+  show(hookStyleCtrl.wrapper, s === "hook");
+  show(levelsCtrl.wrapper, s !== "cylinder");
+  show(cylHeightCtrl.wrapper, s === "cylinder");
+  show(cylWallCtrl.wrapper, s === "cylinder");
   show(depthCtrl.wrapper, s !== "cylinder");
   show(dividersCtrl.wrapper, s === "box");
   show(slotCtrl.wrapper, s === "cradle");
-  show(lipCtrl.wrapper, s === "hook");
+  show(
+    lipCtrl.wrapper,
+    s === "bracket" || (s === "hook" && hookStyle.latest !== "angled"),
+  );
   show(holeCountCtrl.wrapper, s === "rack");
   show(holeDiaCtrl.wrapper, s === "rack");
   show(
@@ -607,13 +762,16 @@ function syncShapeUI(s: ShapeType) {
 
 shape.addListener(syncShapeUI);
 
-// Helper to bind a numeric State with both range and number inputs (live updates while typing)
+// Helper to bind a numeric State with both range and number inputs (supports integer & float steps)
 function bindRangeAndNumber(
   ctrl: { range: HTMLInputElement; input: HTMLInputElement },
   state: State<number>,
   clampFn: (raw: number) => number,
   onUserChange?: () => void,
+  allowFloat: boolean = false,
 ) {
+  const parse = (s: string) => (allowFloat ? parseFloat(s) : parseInt(s, 10));
+
   state.addListener((val) => {
     ctrl.range.value = `${val}`;
     if (document.activeElement !== ctrl.input) {
@@ -622,7 +780,7 @@ function bindRangeAndNumber(
   });
 
   ctrl.range.addEventListener("input", () => {
-    const v = parseInt(ctrl.range.value, 10);
+    const v = parse(ctrl.range.value);
     if (!Number.isNaN(v)) {
       state.send(clampFn(v));
       onUserChange?.();
@@ -631,7 +789,7 @@ function bindRangeAndNumber(
   });
 
   ctrl.input.addEventListener("input", () => {
-    const v = parseInt(ctrl.input.value, 10);
+    const v = parse(ctrl.input.value);
     if (!Number.isNaN(v)) {
       state.send(clampFn(v));
       onUserChange?.();
@@ -639,7 +797,7 @@ function bindRangeAndNumber(
   });
 
   const normalizeInput = () => {
-    const v = parseInt(ctrl.input.value, 10);
+    const v = parse(ctrl.input.value);
     if (!Number.isNaN(v)) {
       state.send(clampFn(v));
       onUserChange?.();
@@ -705,7 +863,6 @@ function bindStepper(
 // Bind steppers
 bindStepper(levelsCtrl, levels, MIN_LEVELS, MAX_LEVELS);
 bindStepper(dividersCtrl, dividers, MIN_DIVIDERS, MAX_DIVIDERS, () => {
-  // Ensure top view when adjusting dividers so compartments are clearly visible
   if (targetCameraZ.latest < 0) {
     targetCameraZ.send(TOP_CAMERA_Z);
   }
@@ -715,77 +872,69 @@ bindStepper(holeCountCtrl, holeCount, MIN_HOLE_COUNT, MAX_HOLE_COUNT, () => {
   reconcileRackFromHoles();
 });
 
-// Width (innerWidth <-> modelDimensions.width)
-innerWidth.addListener((w) => {
-  widthCtrl.range.value = `${w}`;
-  if (document.activeElement !== widthCtrl.input) {
-    widthCtrl.input.value = `${w}`;
-  }
-});
-widthCtrl.range.addEventListener("input", () => {
-  const outer =
-    parseInt(widthCtrl.range.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
-    reconcileRackFromSize();
-    widthCtrl.input.value = `${innerWidth.latest}`;
-  }
-});
-widthCtrl.input.addEventListener("input", () => {
-  const outer =
-    parseInt(widthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
-    reconcileRackFromSize();
-  }
-});
-const normalizeWidth = () => {
-  const outer =
-    parseInt(widthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.width.send(Math.max(MIN_WIDTH, Math.min(outer, MAX_WIDTH)));
-    reconcileRackFromSize();
-  }
-  widthCtrl.input.value = `${innerWidth.latest}`;
-};
-widthCtrl.input.addEventListener("change", normalizeWidth);
-widthCtrl.input.addEventListener("blur", normalizeWidth);
+// Cylinder continuous height & wall thickness
+bindRangeAndNumber(
+  cylHeightCtrl,
+  cylinderHeight,
+  (v) =>
+    Math.max(MIN_CYLINDER_HEIGHT, Math.min(Math.round(v), MAX_CYLINDER_HEIGHT)),
+  () => {
+    if (targetCameraZ.latest < 0) {
+      targetCameraZ.send(TOP_CAMERA_Z);
+    }
+  },
+);
 
-// Depth (innerDepth <-> modelDimensions.depth)
-innerDepth.addListener((d) => {
-  depthCtrl.range.value = `${d}`;
-  if (document.activeElement !== depthCtrl.input) {
-    depthCtrl.input.value = `${d}`;
-  }
-});
-depthCtrl.range.addEventListener("input", () => {
-  const outer =
-    parseInt(depthCtrl.range.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
+bindRangeAndNumber(
+  cylWallCtrl,
+  cylinderWall,
+  (v) => {
+    const rounded = Math.round(v * 10) / 10;
+    return Math.max(MIN_CYLINDER_WALL, Math.min(rounded, MAX_CYLINDER_WALL));
+  },
+  () => {
+    // If viewing closed bottom, flip back to top view so wall thickness change is clearly visible
+    if (targetCameraZ.latest < 0 && !openBottom.latest) {
+      targetCameraZ.send(TOP_CAMERA_Z);
+    }
+  },
+  true,
+);
+
+// Width / Inner Diameter
+bindRangeAndNumber(
+  widthCtrl,
+  innerWidth,
+  (v) =>
+    Math.max(
+      minInnerWidthForCurrentShape(),
+      Math.min(v, maxInnerWidthForCurrentShape()),
+    ),
+  () => {
     reconcileRackFromSize();
-    depthCtrl.input.value = `${innerDepth.latest}`;
-  }
-});
-depthCtrl.input.addEventListener("input", () => {
-  const outer =
-    parseInt(depthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
+    if (
+      shape.latest === "cylinder" &&
+      targetCameraZ.latest < 0 &&
+      !openBottom.latest
+    ) {
+      targetCameraZ.send(TOP_CAMERA_Z);
+    }
+  },
+);
+
+// Depth / Reach
+bindRangeAndNumber(
+  depthCtrl,
+  innerDepth,
+  (v) => {
+    const minD =
+      shape.latest === "rack" ? MIN_HOLE_DIAMETER + 10 : MIN_INNER_DEPTH;
+    return Math.max(minD, Math.min(v, MAX_INNER_DEPTH));
+  },
+  () => {
     reconcileRackFromSize();
-  }
-});
-const normalizeDepth = () => {
-  const outer =
-    parseInt(depthCtrl.input.value, 10) + 2 * modelDimensions.wall.latest;
-  if (!Number.isNaN(outer)) {
-    modelDimensions.depth.send(Math.max(MIN_DEPTH, Math.min(outer, MAX_DEPTH)));
-    reconcileRackFromSize();
-  }
-  depthCtrl.input.value = `${innerDepth.latest}`;
-};
-depthCtrl.input.addEventListener("change", normalizeDepth);
-depthCtrl.input.addEventListener("blur", normalizeDepth);
+  },
+);
 
 // Slot percent, Lip height, Hole diameter
 bindRangeAndNumber(
@@ -828,7 +977,9 @@ openBottomCtrl.input.addEventListener("change", () => {
 // Select-all on number input focus
 [
   levelsCtrl.input,
+  cylHeightCtrl.input,
   widthCtrl.input,
+  cylWallCtrl.input,
   depthCtrl.input,
   dividersCtrl.input,
   slotCtrl.input,
@@ -1021,6 +1172,8 @@ function loop(nowMillis: DOMHighResTimeStamp) {
         dividers: dividers.latest,
         slotPercent: animations.slotPercent.current,
         lipHeight: animations.lipHeight.current,
+        cornerStyle: cornerStyle.latest,
+        hookStyle: hookStyle.latest,
         holeCount: holeCount.latest,
         holeDiameter: animations.holeDiameter.current,
       },

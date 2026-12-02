@@ -7,7 +7,12 @@ import manifold_wasm from "manifold-3d/manifold.wasm?url";
 
 export const CLIP_HEIGHT = 12;
 
-export type ShapeType = "box" | "cylinder" | "cradle" | "hook" | "rack";
+export type ShapeType =
+  "box" | "cylinder" | "cradle" | "bracket" | "hook" | "rack";
+
+export type CornerStyle = "square" | "rounded" | "chamfered";
+
+export type HookStyle = "j-hook" | "angled" | "double" | "l-hook";
 
 export interface ModelParams {
   shape: ShapeType;
@@ -21,6 +26,8 @@ export interface ModelParams {
   dividers: number;
   slotPercent: number;
   lipHeight: number;
+  cornerStyle: CornerStyle;
+  hookStyle: HookStyle;
   holeCount: number;
   holeDiameter: number;
 }
@@ -135,7 +142,7 @@ export async function clips(
   return [clipR.trimByPlane(n, 0), clipL.trimByPlane(n, 0)];
 }
 
-// Attach IKEA SKADIS clips to a flat back face at y = backY
+// Attach IKEA SKADIS clips to a flat back face at y = backY (centered horizontally & vertically)
 async function attachClips(
   body: Manifold,
   backY: number,
@@ -150,16 +157,20 @@ async function attachClips(
   const dx = ((-1 * M) / 2) * gw;
 
   const H = Math.max(0, height - CLIP_HEIGHT);
-  const gh = 40;
+  const gh = 40; // (vertical) gap between clip origins
   const NV = Math.max(1, Math.floor(H / gh + 1));
+  const totalClipSpan = (NV - 1) * gh + CLIP_HEIGHT;
+  const dz = Math.max(0, (height - totalClipSpan) / 2);
 
   let res = body;
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < NV; j++) {
-      const chamfer = j > 0;
+      const zPos = dz + j * gh;
+      // Chamfer underside whenever the clip does not sit directly on the z=0 build plate
+      const chamfer = zPos > 0.05;
       const [clipL, clipR] = await clips(chamfer);
-      res = res.add(clipL.translate(i * gw + dx, backY, j * gh));
-      res = res.add(clipR.translate(i * gw + dx, backY, j * gh));
+      res = res.add(clipL.translate(i * gw + dx, backY, zPos));
+      res = res.add(clipR.translate(i * gw + dx, backY, zPos));
     }
   }
   return res;
@@ -231,12 +242,21 @@ export async function cylinderHolder(
   openBottom: boolean = false,
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
-  const outerR = Math.max(8, outerDiameter / 2);
-  const innerR = Math.max(2, outerR - wall);
+  const safeWall = Math.max(0.8, wall);
+  const innerR = Math.max(3, (outerDiameter - 2 * safeWall) / 2);
+  const outerR = innerR + safeWall;
+  const effectiveOuterDia = 2 * outerR;
+  const safeHeight = Math.max(CLIP_HEIGHT, height);
 
-  const clipCols = Math.max(1, Math.floor((outerDiameter * 0.7 - 10) / 40 + 1));
-  const backPlateWidth = Math.max(18, (clipCols - 1) * 40 + 14);
-  const barThickness = Math.max(wall + 1, 3);
+  const clipCols = Math.max(
+    1,
+    Math.floor((effectiveOuterDia * 0.7 - 10) / 40 + 1),
+  );
+  const backPlateWidth =
+    clipCols > 1
+      ? (clipCols - 1) * 40 + 14
+      : Math.min(18, Math.max(10, effectiveOuterDia * 0.6));
+  const barThickness = Math.max(safeWall + 1, 3);
 
   const outerCircle = CrossSection.circle(outerR, 64);
   const backBar = CrossSection.square(
@@ -245,17 +265,18 @@ export async function cylinderHolder(
   ).translate([0, -outerR + barThickness / 2]);
 
   const outerProfile = CrossSection.hull([outerCircle, backBar]);
-  const outer = outerProfile.extrude(height);
+  const outer = outerProfile.extrude(safeHeight);
 
+  const effectiveBottom = Math.min(bottom, Math.max(1, safeHeight - 2));
   const innerCircle = CrossSection.circle(innerR, 64);
   const innerNeg = openBottom
-    ? innerCircle.extrude(height + 2).translate([0, 0, -1])
+    ? innerCircle.extrude(safeHeight + 2).translate([0, 0, -1])
     : innerCircle
-        .extrude(Math.max(1, height - bottom + 1))
-        .translate([0, 0, bottom]);
+        .extrude(Math.max(1, safeHeight - effectiveBottom + 1))
+        .translate([0, 0, effectiveBottom]);
 
   const body = outer.subtract(innerNeg);
-  return attachClips(body, -outerR, backPlateWidth, height);
+  return attachClips(body, -outerR, backPlateWidth, safeHeight);
 }
 
 // 3. U-Cradle (front-open slot holder for phones, remotes, tools, power banks)
@@ -289,58 +310,330 @@ export async function cradleHolder(
   return attachClips(res, -depth / 2, flatBackWidth, height);
 }
 
-// 4. Hook / L-Bracket (support-free J-hook & wide shelf/headphone bracket)
-export async function hookBracket(
+// Helper: 2D rectangle centered at (0,0) with flat back edge (y = -d/2) and styled front corners (y = +d/2)
+async function frontStyledRect(
+  w: number,
+  d: number,
+  cornerSize: number,
+  style: CornerStyle,
+): Promise<CrossSection> {
+  const { CrossSection } = await ManifoldModule.get();
+  const c = Math.max(0, Math.min(cornerSize, w / 2 - 0.2, d - 1));
+  if (style === "square" || c <= 0.1) {
+    return CrossSection.square([w, d], true);
+  }
+
+  const hw = w / 2;
+  const hd = d / 2;
+
+  if (style === "chamfered") {
+    const pts: Vec2[] = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd - c],
+      [hw - c, hd],
+      [-hw + c, hd],
+      [-hw, hd - c],
+    ];
+    return new CrossSection(pts);
+  }
+
+  // style === "rounded"
+  const topRight = generateArc({ center: [hw - c, hd - c], radius: c });
+  const topLeft: Vec2[] = topRight.map(([x, y]) => [-x, y]);
+  topLeft.reverse();
+  const pts: Vec2[] = [[-hw, -hd], [hw, -hd], ...topRight, ...topLeft];
+  return new CrossSection(pts);
+}
+
+// 4. Shelf Bracket / 挂托 (L-bracket / tray with selectable square, rounded, or chamfered corners)
+export async function shelfBracket(
   height: number,
   width: number,
   reach: number,
   wall: number,
   bottom: number,
   lipHeight: number,
+  cornerStyle: CornerStyle = "square",
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
   const backThick = Math.max(4, wall + 2);
   const armThick = Math.max(4.5, bottom + 1.5);
   const lipThick = Math.max(3.5, wall + 1.5);
-  const effectiveW = Math.max(12, width);
-  const effectiveReach = Math.max(10, reach);
+  const effectiveW = Math.max(16, width);
+  const effectiveReach = Math.max(12, reach);
   const effectiveLip = armThick + Math.max(2, lipHeight);
 
   const totalD = backThick + effectiveReach + lipThick;
   const backY = -totalD / 2;
+  const cornerSize = Math.min(14, effectiveW * 0.28, effectiveReach * 0.55);
 
   const backPlate = CrossSection.square([effectiveW, backThick], true)
     .translate([0, backY + backThick / 2])
     .extrude(height);
 
-  const arm = CrossSection.square([effectiveW, totalD], true).extrude(armThick);
+  const shelfOuter2D = await frontStyledRect(
+    effectiveW,
+    totalD,
+    cornerSize,
+    cornerStyle,
+  );
+  const arm = shelfOuter2D.extrude(armThick);
 
-  const lip = CrossSection.square([effectiveW, lipThick], true)
-    .translate([0, totalD / 2 - lipThick / 2])
-    .extrude(effectiveLip);
+  // Front lip following the selected corner style (straight, rounded wrap, or 45-deg chamfered wrap)
+  let lip: Manifold;
+  if (cornerStyle === "square") {
+    lip = CrossSection.square([effectiveW, lipThick], true)
+      .translate([0, totalD / 2 - lipThick / 2])
+      .extrude(effectiveLip);
+  } else {
+    const innerW = Math.max(2, effectiveW - 2 * lipThick);
+    const innerD = Math.max(2, totalD - lipThick);
+    const innerCorner = Math.max(0.5, cornerSize - lipThick);
+    const shelfInner2D = (
+      await frontStyledRect(innerW, innerD, innerCorner, cornerStyle)
+    ).translate([0, -lipThick / 2]);
+    const maskDepth = cornerSize + lipThick + 0.5;
+    const lipMask2D = CrossSection.square(
+      [effectiveW + 2, maskDepth],
+      true,
+    ).translate([0, totalD / 2 - maskDepth / 2 + 0.5]);
+    lip = shelfOuter2D
+      .subtract(shelfInner2D)
+      .intersect(lipMask2D)
+      .extrude(effectiveLip);
+  }
 
   let body = backPlate.add(arm).add(lip);
 
-  // Add a small 45-deg inner fillet rib where arm meets backplate for extra strength
-  const ribSize = Math.min(
-    5,
-    Math.max(0, height - armThick - 1),
-    effectiveReach * 0.4,
-  );
-  if (ribSize >= 2) {
-    const ribBase = CrossSection.square([effectiveW, ribSize], true)
-      .translate([0, backY + backThick + ribSize / 2])
-      .extrude(0.2)
-      .translate([0, 0, armThick]);
-    const ribTop = CrossSection.square([effectiveW, 0.2], true)
-      .translate([0, backY + backThick + 0.1])
-      .extrude(ribSize)
-      .translate([0, 0, armThick]);
-    body = body.add(Manifold.hull([ribBase, ribTop]));
+  // Add a 45-deg inner reinforcing chamfer where arm meets backplate for chamfered style
+  if (cornerStyle === "chamfered") {
+    const ribSize = Math.min(
+      6,
+      Math.max(0, height - armThick - 1),
+      effectiveReach * 0.4,
+    );
+    if (ribSize >= 2) {
+      const ribBase = CrossSection.square([effectiveW, ribSize], true)
+        .translate([0, backY + backThick + ribSize / 2])
+        .extrude(0.2)
+        .translate([0, 0, armThick]);
+      const ribTop = CrossSection.square([effectiveW, 0.2], true)
+        .translate([0, backY + backThick + 0.1])
+        .extrude(ribSize)
+        .translate([0, 0, armThick]);
+      body = body.add(Manifold.hull([ribBase, ribTop]));
+    }
   }
 
   return attachClips(body, backY, effectiveW, height);
+}
+
+// Helper: Extrude a 2D (y, z) side profile along X centered at x = 0
+function extrudeSideProfile(cs: CrossSection, width: number): Manifold {
+  return cs
+    .extrude(width)
+    .translate([0, 0, -width / 2])
+    .rotate([90, 0, 90]);
+}
+
+// 5. Pegboard Hook / 挂钩 (4 popular IKEA SKADIS hook styles: J-hook, Angled peg, Double prong, L-hook)
+export async function pegHook(
+  height: number,
+  width: number,
+  reach: number,
+  wall: number,
+  bottom: number,
+  lipHeight: number,
+  hookStyle: HookStyle = "j-hook",
+): Promise<Manifold> {
+  const { CrossSection } = await ManifoldModule.get();
+
+  const backThick = Math.max(4, wall + 2);
+  const armThick = Math.max(5, bottom + 2);
+  const lipThick = 4.2;
+  const effectiveReach = Math.max(12, reach);
+  const effectiveLip = Math.max(4, lipHeight);
+
+  if (hookStyle === "angled") {
+    // Classic 40-deg upward-sloping peg hook with front anti-slip nib (100% support-free)
+    const prongW = Math.max(6, Math.min(36, width));
+    const backW = Math.max(14, prongW);
+    const rise = effectiveReach * 0.82;
+    const nibH = 3.5;
+    const nibW = 3.5;
+    const totalD = backThick + effectiveReach;
+    const backY = -totalD / 2;
+
+    const backPlate = CrossSection.square([backW, backThick], true)
+      .translate([0, backY + backThick / 2])
+      .extrude(height);
+
+    const pts: Vec2[] = [
+      [backThick - 0.5, 0],
+      [backThick + effectiveReach, rise],
+      [backThick + effectiveReach, rise + armThick + nibH],
+      [backThick + effectiveReach - nibW, rise + armThick + nibH],
+      [backThick + effectiveReach - nibW, rise + armThick],
+      [backThick - 0.5, armThick],
+    ];
+    const peg = extrudeSideProfile(new CrossSection(pts), prongW).translate([
+      0,
+      backY,
+      0,
+    ]);
+
+    return attachClips(backPlate.add(peg), backY, backW, height);
+  }
+
+  if (hookStyle === "j-hook") {
+    // Classic curved J-hook: smooth rounded inner cradle + rounded tip + 45-deg print-friendly outer bottom
+    const prongW = Math.max(6, Math.min(36, width));
+    const backW = Math.max(14, prongW);
+    const totalD = backThick + effectiveReach + lipThick;
+    const backY = -totalD / 2;
+
+    const backPlate = CrossSection.square([backW, backThick], true)
+      .translate([0, backY + backThick / 2])
+      .extrude(height);
+
+    const outerEndY = totalD;
+    const innerEndY = totalD - lipThick;
+    const bevel = Math.min(armThick + 3, effectiveReach * 0.4, 9);
+    const tipZ = Math.max(bevel + 2, armThick + effectiveLip);
+    const tipR = lipThick / 2;
+
+    // Rounded top tip cap (semi-circle from 0 to pi)
+    const tipArc: Vec2[] = [];
+    const tipSteps = 8;
+    for (let i = 0; i <= tipSteps; i++) {
+      const a = (i * Math.PI) / tipSteps;
+      tipArc.push([
+        innerEndY + tipR + tipR * Math.cos(a),
+        tipZ + tipR * Math.sin(a),
+      ]);
+    }
+
+    // Smooth inner J-curve (quarter-circle concave cradle at bottom-front)
+    const innerR = Math.min(
+      Math.max(2, effectiveReach * 0.45),
+      Math.max(2, effectiveLip * 0.75),
+      12,
+    );
+    const innerArc: Vec2[] = [];
+    const innerSteps = 10;
+    const icY = innerEndY - innerR;
+    const icZ = armThick + innerR;
+    for (let i = 0; i <= innerSteps; i++) {
+      const a = -(i * Math.PI) / (2 * innerSteps); // 0 to -pi/2
+      innerArc.push([icY + innerR * Math.cos(a), icZ + innerR * Math.sin(a)]);
+    }
+
+    const innerFillet = Math.min(
+      4,
+      Math.max(0, height - armThick - 1),
+      Math.max(0, icY - backThick - 1),
+    );
+
+    const pts: Vec2[] = [
+      [backThick - 0.5, 0],
+      [outerEndY - bevel, 0],
+      [outerEndY, bevel],
+      ...tipArc,
+      ...innerArc,
+    ];
+    if (innerFillet >= 1.5) {
+      pts.push([backThick + innerFillet, armThick]);
+      pts.push([backThick - 0.5, armThick + innerFillet]);
+    } else {
+      pts.push([backThick - 0.5, armThick]);
+    }
+
+    const hookArm = extrudeSideProfile(new CrossSection(pts), prongW).translate(
+      [0, backY, 0],
+    );
+
+    return attachClips(backPlate.add(hookArm), backY, backW, height);
+  }
+
+  // Shared clean straight-arm + inner 45-deg fillet + rounded-tip stop profile for "l-hook" and "double"
+  const buildProngProfile = (totalD: number): CrossSection => {
+    const innerEndY = totalD - lipThick;
+    const tipZ = armThick + effectiveLip;
+    const tipR = lipThick / 2;
+    const tipArc: Vec2[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = (i * Math.PI) / 6;
+      tipArc.push([
+        innerEndY + tipR + tipR * Math.cos(a),
+        tipZ + tipR * Math.sin(a),
+      ]);
+    }
+    const innerFillet = Math.min(
+      4.5,
+      Math.max(0, height - armThick - 1),
+      effectiveReach * 0.35,
+    );
+    const pts: Vec2[] = [
+      [backThick - 0.5, 0],
+      [totalD, 0],
+      ...tipArc,
+      [innerEndY, armThick],
+    ];
+    if (innerFillet >= 1.5) {
+      pts.push([backThick + innerFillet, armThick]);
+      pts.push([backThick - 0.5, armThick + innerFillet]);
+    } else {
+      pts.push([backThick - 0.5, armThick]);
+    }
+    return new CrossSection(pts);
+  };
+
+  const totalD = backThick + effectiveReach + lipThick;
+  const backY = -totalD / 2;
+
+  if (hookStyle === "double") {
+    // Dual-prong tool hook (for pliers, hammers, hair dryers, scissors, power tools)
+    const prongW = 7;
+    const spacing = Math.max(10, width);
+    const totalW = spacing + 2 * prongW;
+
+    const backPlate = CrossSection.square([totalW, backThick], true)
+      .translate([0, backY + backThick / 2])
+      .extrude(height);
+
+    const profile = buildProngProfile(totalD);
+    const offsetX = (spacing + prongW) / 2;
+    const leftProng = extrudeSideProfile(profile, prongW).translate([
+      -offsetX,
+      backY,
+      0,
+    ]);
+    const rightProng = extrudeSideProfile(profile, prongW).translate([
+      offsetX,
+      backY,
+      0,
+    ]);
+
+    return attachClips(
+      backPlate.add(leftProng).add(rightProng),
+      backY,
+      totalW,
+      height,
+    );
+  }
+
+  // hookStyle === "l-hook" (Minimalist straight L-hook)
+  const prongW = Math.max(6, Math.min(36, width));
+  const backW = Math.max(14, prongW);
+  const backPlate = CrossSection.square([backW, backThick], true)
+    .translate([0, backY + backThick / 2])
+    .extrude(height);
+  const prong = extrudeSideProfile(buildProngProfile(totalD), prongW).translate(
+    [0, backY, 0],
+  );
+  return attachClips(backPlate.add(prong), backY, backW, height);
 }
 
 // 5. Tool Rack (horizontal perforated plate with circular holes & side gussets)
@@ -441,14 +734,25 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.openBottom,
         params.slotPercent,
       );
-    case "hook":
-      return hookBracket(
+    case "bracket":
+      return shelfBracket(
         params.height,
         params.width,
         params.depth,
         params.wall,
         params.bottom,
         params.lipHeight,
+        params.cornerStyle,
+      );
+    case "hook":
+      return pegHook(
+        params.height,
+        Math.max(6, params.width - 2 * params.wall),
+        Math.max(10, params.depth - 2 * params.wall),
+        params.wall,
+        params.bottom,
+        params.lipHeight,
+        params.hookStyle,
       );
     case "rack":
       return toolRack(

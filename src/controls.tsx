@@ -6,9 +6,58 @@ export const SHAPE_OPTIONS: Array<{ id: ShapeType; label: string }> = [
   { id: "box", label: "方形盒" },
   { id: "cylinder", label: "圆筒/环" },
   { id: "cradle", label: "U型架" },
-  { id: "hook", label: "挂钩/托" },
+  { id: "bracket", label: "挂托" },
+  { id: "hook", label: "挂钩" },
   { id: "rack", label: "多孔架" },
 ];
+
+export const optionGroup = <T extends string>(
+  labelText: string,
+  options: Array<{ id: T; label: string }>,
+  initial: T,
+  onChange: (value: T) => void,
+): {
+  wrapper: HTMLElement;
+  setActive: (value: T) => void;
+} => {
+  const buttons = new Map<T, HTMLButtonElement>();
+
+  const btnGroup = (
+    <div className="option-group-buttons">
+      {options.map((opt) => {
+        const btn = (
+          <button
+            type="button"
+            className={opt.id === initial ? "option-btn active" : "option-btn"}
+            aria-pressed={opt.id === initial ? "true" : "false"}
+          >
+            {opt.label}
+          </button>
+        ) as HTMLButtonElement;
+        btn.addEventListener("click", () => onChange(opt.id));
+        buttons.set(opt.id, btn);
+        return btn;
+      })}
+    </div>
+  ) as HTMLElement;
+
+  const wrapper = (
+    <div className="option-group-wrapper">
+      <label>{labelText}</label>
+      {btnGroup}
+    </div>
+  ) as HTMLElement;
+
+  const setActive = (value: T) => {
+    buttons.forEach((btn, id) => {
+      const isActive = id === value;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  };
+
+  return { wrapper, setActive };
+};
 
 export const shapeSelector = (
   initial: ShapeType,
@@ -57,6 +106,7 @@ export const rangeControl = (
     max: string;
     sliderMin: string;
     sliderMax: string;
+    step?: string;
     unit?: string;
   },
 ): {
@@ -65,6 +115,7 @@ export const rangeControl = (
   range: HTMLInputElement;
   input: HTMLInputElement;
 } => {
+  const stepVal = opts.step ?? "1";
   const label = (<label htmlFor={id}>{opts.name}</label>) as HTMLLabelElement;
 
   const range = (
@@ -73,6 +124,7 @@ export const rangeControl = (
       id={`${id}-range`}
       min={opts.sliderMin}
       max={opts.sliderMax}
+      step={stepVal}
       aria-label={`${opts.name} slider`}
     />
   ) as HTMLInputElement;
@@ -84,6 +136,7 @@ export const rangeControl = (
       name={id}
       min={opts.min}
       max={opts.max}
+      step={stepVal}
       aria-label={opts.name}
     />
   ) as HTMLInputElement;
