@@ -145,6 +145,14 @@ const START_CLIP_TOLERANCE = 0;
 const MIN_CLIP_TOLERANCE = -0.2;
 const MAX_CLIP_TOLERANCE = 0.2;
 
+const START_BOARD_WIDTH = 160;
+const START_BOARD_HEIGHT = 160;
+const MIN_BOARD_SIZE = 60;
+const MAX_BOARD_SIZE = 300;
+const START_BOARD_THICKNESS = 5;
+const MIN_BOARD_THICKNESS = 3.5;
+const MAX_BOARD_THICKNESS = 7;
+
 /// STATE
 
 const urlParams = new URLSearchParams(window.location.search);
@@ -162,6 +170,7 @@ const VALID_SHAPES: ReadonlyArray<ShapeType> = [
   "bracket",
   "hook",
   "rack",
+  "board",
 ];
 const VALID_CORNERS: ReadonlyArray<CornerStyle> = [
   "square",
@@ -237,6 +246,22 @@ const clipTolerance = new State(
     true,
   ),
 );
+const boardWidth = new State(
+  readNum("bw", START_BOARD_WIDTH, MIN_BOARD_SIZE, MAX_BOARD_SIZE),
+);
+const boardHeight = new State(
+  readNum("bh", START_BOARD_HEIGHT, MIN_BOARD_SIZE, MAX_BOARD_SIZE),
+);
+const boardThickness = new State(
+  readNum(
+    "bt",
+    START_BOARD_THICKNESS,
+    MIN_BOARD_THICKNESS,
+    MAX_BOARD_THICKNESS,
+    true,
+  ),
+);
+const boardMountHoles = new State(urlParams.get("bmh") !== "0");
 
 const modelDimensions = {
   height: new State(START_HEIGHT),
@@ -268,28 +293,39 @@ State.watch([shape, levels, cylinderHeight], () => {
   }
 });
 
-State.watch([shape, cylinderWall], () => {
+State.watch([shape, cylinderWall, boardThickness], () => {
   if (shape.latest === "cylinder") {
     modelDimensions.wall.send(cylinderWall.latest);
     modelDimensions.bottom.send(
       Math.max(START_BOTTOM, Math.min(cylinderWall.latest, 8)),
     );
+  } else if (shape.latest === "board") {
+    modelDimensions.wall.send(boardThickness.latest);
+    modelDimensions.bottom.send(START_BOTTOM);
   } else {
     modelDimensions.wall.send(START_WALL);
     modelDimensions.bottom.send(START_BOTTOM);
   }
 });
 
-State.watch([innerWidth, modelDimensions.wall], () => {
-  modelDimensions.width.send(
-    innerWidth.latest + 2 * modelDimensions.wall.latest,
-  );
+State.watch([shape, innerWidth, boardWidth, modelDimensions.wall], () => {
+  if (shape.latest === "board") {
+    modelDimensions.width.send(boardWidth.latest);
+  } else {
+    modelDimensions.width.send(
+      innerWidth.latest + 2 * modelDimensions.wall.latest,
+    );
+  }
 });
 
-State.watch([innerDepth, modelDimensions.wall], () => {
-  modelDimensions.depth.send(
-    innerDepth.latest + 2 * modelDimensions.wall.latest,
-  );
+State.watch([shape, innerDepth, boardHeight, modelDimensions.wall], () => {
+  if (shape.latest === "board") {
+    modelDimensions.depth.send(boardHeight.latest);
+  } else {
+    modelDimensions.depth.send(
+      innerDepth.latest + 2 * modelDimensions.wall.latest,
+    );
+  }
 });
 
 // Rack constraint helpers (match manifold.ts toolRack math)
@@ -417,13 +453,16 @@ function currentTargetParams(): ModelParams {
     holeCount: holeCount.latest,
     holeDiameter: modelDimensions.holeDiameter.latest,
     clipTolerance: clipTolerance.latest,
+    boardMountHoles: boardMountHoles.latest,
   };
 }
 
 function scheduleTmfUpdate() {
   const p = currentTargetParams();
   let baseName: string;
-  if (p.shape === "cylinder") {
+  if (p.shape === "board") {
+    baseName = `skapa-board-${Math.round(p.width)}x${Math.round(p.depth)}-t${p.wall}`;
+  } else if (p.shape === "cylinder") {
     baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}`;
   } else if (p.shape === "bracket") {
     baseName = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
@@ -453,6 +492,7 @@ State.watch(
     holeCount,
     modelDimensions.holeDiameter,
     clipTolerance,
+    boardMountHoles,
   ],
   scheduleTmfUpdate,
 );
@@ -535,6 +575,7 @@ ANIMATED_DIMS.forEach((dim) =>
   hookStyle,
   holeCount,
   clipTolerance,
+  boardMountHoles,
 ].forEach((d) =>
   d.addListener(() => {
     reloadModelNeeded = true;
@@ -593,6 +634,8 @@ const shapeCtrl = shapeSelector(shape.latest, (next) => {
   } else if (next === "cylinder") {
     targetCameraZ.send(TOP_CAMERA_Z);
     partPositioning.send({ tag: "static", position: 0 });
+  } else if (next === "board") {
+    targetCameraZ.send(TOP_CAMERA_Z);
   } else if (targetCameraZ.latest < 0 && !openBottom.latest) {
     targetCameraZ.send(TOP_CAMERA_Z);
   }
@@ -766,6 +809,41 @@ const openBottomCtrl = toggleControl("open-bottom", {
 });
 controls.append(openBottomCtrl.wrapper);
 
+// 9b. Pegboard controls (Board Width, Board Height, Board Thickness, Corner Mount Holes)
+const boardWidthCtrl = rangeControl("board-width", {
+  name: STRINGS[lang.latest].labels.boardWidth,
+  min: String(MIN_BOARD_SIZE),
+  max: String(MAX_BOARD_SIZE),
+  sliderMin: String(MIN_BOARD_SIZE),
+  sliderMax: "250",
+});
+controls.append(boardWidthCtrl.wrapper);
+
+const boardHeightCtrl = rangeControl("board-height", {
+  name: STRINGS[lang.latest].labels.boardHeight,
+  min: String(MIN_BOARD_SIZE),
+  max: String(MAX_BOARD_SIZE),
+  sliderMin: String(MIN_BOARD_SIZE),
+  sliderMax: "250",
+});
+controls.append(boardHeightCtrl.wrapper);
+
+const boardThickCtrl = rangeControl("board-thick", {
+  name: STRINGS[lang.latest].labels.boardThickness,
+  min: String(MIN_BOARD_THICKNESS),
+  max: String(MAX_BOARD_THICKNESS),
+  sliderMin: String(MIN_BOARD_THICKNESS),
+  sliderMax: String(MAX_BOARD_THICKNESS),
+  step: "0.5",
+});
+controls.append(boardThickCtrl.wrapper);
+
+const boardHolesCtrl = toggleControl("board-holes", {
+  label: STRINGS[lang.latest].labels.boardMountHoles,
+  checked: boardMountHoles.latest,
+});
+controls.append(boardHolesCtrl.wrapper);
+
 // 10. Advanced print settings collapsible (Clip fit tolerance)
 const advDetails = document.createElement("details");
 advDetails.className = "advanced-section";
@@ -873,10 +951,11 @@ function syncShapeUI(s: ShapeType) {
 
   show(cornerStyleCtrl.wrapper, s === "bracket");
   show(hookStyleCtrl.wrapper, s === "hook");
-  show(levelsCtrl.wrapper, s !== "cylinder");
+  show(levelsCtrl.wrapper, s !== "cylinder" && s !== "board");
   show(cylHeightCtrl.wrapper, s === "cylinder");
+  show(widthCtrl.wrapper, s !== "board");
   show(cylWallCtrl.wrapper, s === "cylinder");
-  show(depthCtrl.wrapper, s !== "cylinder");
+  show(depthCtrl.wrapper, s !== "cylinder" && s !== "board");
   show(dividersCtrl.wrapper, s === "box");
   show(slotCtrl.wrapper, s === "cradle");
   show(
@@ -889,6 +968,11 @@ function syncShapeUI(s: ShapeType) {
     openBottomCtrl.wrapper,
     s === "box" || s === "cylinder" || s === "cradle",
   );
+  show(boardWidthCtrl.wrapper, s === "board");
+  show(boardHeightCtrl.wrapper, s === "board");
+  show(boardThickCtrl.wrapper, s === "board");
+  show(boardHolesCtrl.wrapper, s === "board");
+  show(advDetails, s !== "board");
 
   updateWidthBoundsForShape();
 }
@@ -913,6 +997,10 @@ function applyLanguage(l: Lang) {
   holeCountCtrl.label.textContent = t.labels.holeCount;
   holeDiaCtrl.label.textContent = t.labels.holeDiameter;
   openBottomCtrl.label.textContent = t.labels.openBottom;
+  boardWidthCtrl.label.textContent = t.labels.boardWidth;
+  boardHeightCtrl.label.textContent = t.labels.boardHeight;
+  boardThickCtrl.label.textContent = t.labels.boardThickness;
+  boardHolesCtrl.label.textContent = t.labels.boardMountHoles;
 
   advSummary.textContent = t.labels.advanced;
   clipTolCtrl.label.textContent = t.labels.clipTolerance;
@@ -1153,6 +1241,36 @@ bindRangeAndNumber(
   },
 );
 
+// Pegboard controls
+bindRangeAndNumber(boardWidthCtrl, boardWidth, (v) =>
+  Math.max(MIN_BOARD_SIZE, Math.min(Math.round(v), MAX_BOARD_SIZE)),
+);
+
+bindRangeAndNumber(boardHeightCtrl, boardHeight, (v) =>
+  Math.max(MIN_BOARD_SIZE, Math.min(Math.round(v), MAX_BOARD_SIZE)),
+);
+
+bindRangeAndNumber(
+  boardThickCtrl,
+  boardThickness,
+  (v) => {
+    const rounded = Math.round(v * 10) / 10;
+    return Math.max(
+      MIN_BOARD_THICKNESS,
+      Math.min(rounded, MAX_BOARD_THICKNESS),
+    );
+  },
+  undefined,
+  true,
+);
+
+boardMountHoles.addListener((checked) => {
+  boardHolesCtrl.input.checked = checked;
+});
+boardHolesCtrl.input.addEventListener("change", () => {
+  boardMountHoles.send(boardHolesCtrl.input.checked);
+});
+
 // Clip fit tolerance
 bindRangeAndNumber(
   clipTolCtrl,
@@ -1171,6 +1289,13 @@ function buildShareUrl(): string {
   const s = shape.latest;
   params.set("shape", s);
   if (lang.latest !== "zh") params.set("lang", lang.latest);
+  if (s === "board") {
+    params.set("bw", String(boardWidth.latest));
+    params.set("bh", String(boardHeight.latest));
+    params.set("bt", String(boardThickness.latest));
+    if (!boardMountHoles.latest) params.set("bmh", "0");
+    return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  }
   if (s === "cylinder") {
     params.set("h", String(cylinderHeight.latest));
     params.set("wall", String(cylinderWall.latest));
@@ -1243,6 +1368,9 @@ openBottomCtrl.input.addEventListener("change", () => {
   lipCtrl.input,
   holeCountCtrl.input,
   holeDiaCtrl.input,
+  boardWidthCtrl.input,
+  boardHeightCtrl.input,
+  boardThickCtrl.input,
   clipTolCtrl.input,
 ].forEach((input) => {
   input.addEventListener("focus", () => {
@@ -1444,6 +1572,7 @@ function loop(nowMillis: DOMHighResTimeStamp) {
         holeCount: holeCount.latest,
         holeDiameter: animations.holeDiameter.current,
         clipTolerance: clipTolerance.latest,
+        boardMountHoles: boardMountHoles.latest,
       },
       seq,
     )

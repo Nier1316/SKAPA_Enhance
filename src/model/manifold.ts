@@ -8,7 +8,7 @@ import manifold_wasm from "manifold-3d/manifold.wasm?url";
 export const CLIP_HEIGHT = 12;
 
 export type ShapeType =
-  "box" | "cylinder" | "cradle" | "bracket" | "hook" | "rack";
+  "box" | "cylinder" | "cradle" | "bracket" | "hook" | "rack" | "board";
 
 export type CornerStyle = "square" | "rounded" | "chamfered";
 
@@ -31,6 +31,7 @@ export interface ModelParams {
   holeCount: number;
   holeDiameter: number;
   clipTolerance: number;
+  boardMountHoles: boolean;
 }
 
 // Load manifold 3d
@@ -721,6 +722,76 @@ export async function toolRack(
   return attachClips(body, backY, effectiveW, height, clipTolerance);
 }
 
+// 7. IKEA SKADIS Pegboard / 洞洞板本体 (lies flat on Z=0 for support-free 3D printing)
+export async function skadisBoard(
+  boardWidth: number,
+  boardHeight: number,
+  thickness: number,
+  cornerRadius: number = 8,
+  mountHoles: boolean = true,
+): Promise<Manifold> {
+  const { CrossSection } = await ManifoldModule.get();
+
+  const W = Math.max(60, boardWidth);
+  const H = Math.max(60, boardHeight);
+  const T = Math.max(3, Math.min(8, thickness));
+
+  let plateCS = await roundedRectangle([W, H], cornerRadius);
+
+  // Standard IKEA SKADIS stadium slot: 5mm wide x 15mm tall
+  const slotR = 2.5;
+  const slotHalfStraight = 5; // center-to-center = 10mm, total height = 15mm
+  const slotTemplate = CrossSection.hull([
+    CrossSection.circle(slotR, 24).translate([0, -slotHalfStraight]),
+    CrossSection.circle(slotR, 24).translate([0, slotHalfStraight]),
+  ]);
+
+  // Standard IKEA SKADIS staggered grid: 40mm pitch in-row, 20mm vertical step with +20mm X offset on odd rows
+  const marginX = 18;
+  const marginY = 20;
+  const nRows = Math.max(1, Math.floor((H - 2 * marginY) / 20) + 1);
+  const yStart = -((nRows - 1) * 20) / 2;
+
+  const cutouts: CrossSection[] = [];
+  for (let r = 0; r < nRows; r++) {
+    const ry = yStart + r * 20;
+    const shifted = r % 2 === 1;
+    const maxAbsX = W / 2 - marginX;
+    if (shifted) {
+      for (let x = 20; x <= maxAbsX + 0.01; x += 40) {
+        cutouts.push(slotTemplate.translate([x, ry]));
+        cutouts.push(slotTemplate.translate([-x, ry]));
+      }
+    } else {
+      if (maxAbsX >= 0) {
+        cutouts.push(slotTemplate.translate([0, ry]));
+      }
+      for (let x = 40; x <= maxAbsX + 0.01; x += 40) {
+        cutouts.push(slotTemplate.translate([x, ry]));
+        cutouts.push(slotTemplate.translate([-x, ry]));
+      }
+    }
+  }
+
+  // Optional 4 corner mounting holes (4.5mm diameter for M4 / drywall screws, inset 9mm from edges)
+  if (mountHoles) {
+    const holeTemplate = CrossSection.circle(2.25, 24);
+    const hx = W / 2 - 9;
+    const hy = H / 2 - 9;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        cutouts.push(holeTemplate.translate([sx * hx, sy * hy]));
+      }
+    }
+  }
+
+  if (cutouts.length > 0) {
+    plateCS = plateCS.subtract(CrossSection.union(cutouts));
+  }
+
+  return plateCS.extrude(T);
+}
+
 // Unified entry point for all shapes
 export async function buildModel(params: ModelParams): Promise<Manifold> {
   switch (params.shape) {
@@ -788,6 +859,14 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.holeCount,
         params.holeDiameter,
         params.clipTolerance,
+      );
+    case "board":
+      return skadisBoard(
+        params.width,
+        params.depth,
+        params.wall,
+        params.radius,
+        params.boardMountHoles,
       );
   }
 }

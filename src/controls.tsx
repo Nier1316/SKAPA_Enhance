@@ -9,6 +9,7 @@ export const SHAPE_OPTIONS: Array<{ id: ShapeType; label: string }> = [
   { id: "bracket", label: "挂托" },
   { id: "hook", label: "挂钩" },
   { id: "rack", label: "多孔架" },
+  { id: "board", label: "洞洞板" },
 ];
 
 export const optionGroup = <T extends string>(
