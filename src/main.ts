@@ -1293,11 +1293,45 @@ function buildShareUrl(): string {
   return url;
 }
 
+async function copyTextFallback(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+
 let shareResetTimer: number | undefined;
-shareBtn.addEventListener("click", () => {
+shareBtn.addEventListener("click", async () => {
   const url = buildShareUrl();
   window.history.replaceState(null, "", url);
-  navigator.clipboard?.writeText(url).catch(() => {});
+
+  const isTouch = window.matchMedia("(pointer: coarse)").matches;
+  if (isTouch && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: document.title, url });
+      return;
+    } catch {
+      // User dismissed share sheet or unsupported — fall back to clipboard copy
+    }
+  }
+
+  await copyTextFallback(url);
   shareBtn.textContent = STRINGS[lang.latest].actions.copied;
   if (shareResetTimer !== undefined) window.clearTimeout(shareResetTimer);
   shareResetTimer = window.setTimeout(() => {
