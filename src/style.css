@@ -206,7 +206,14 @@ header h1 {
   margin-left: calc(-1 * 1em / 32);
 }
 
-#lang-toggle {
+.header-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 0.3em;
+}
+
+#lang-toggle,
+#github-link {
   font-family: system-ui;
   font-size: 0.45em;
   font-weight: bold;
@@ -215,12 +222,27 @@ header h1 {
   border: 2px solid black;
   padding: 0.3em 0.8em;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   transition:
     background-color 0.12s,
     color 0.12s;
 }
 
-#lang-toggle:hover {
+#github-link {
+  padding: 0.3em 0.45em;
+}
+
+#github-link svg {
+  display: block;
+  width: 1.25em;
+  height: 1.25em;
+}
+
+#lang-toggle:hover,
+#github-link:hover {
   background: black;
   color: white;
 }
