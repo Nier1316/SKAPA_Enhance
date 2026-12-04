@@ -9,6 +9,7 @@ import {
   type CornerStyle,
   type HookStyle,
   type ModelParams,
+  type MountType,
   type ShapeType,
 } from "./model/manifold";
 import { mesh2geometry } from "./model/export";
@@ -180,6 +181,7 @@ const VALID_HOOKS: ReadonlyArray<HookStyle> = [
   "double",
   "l-hook",
 ];
+const VALID_MOUNTS: ReadonlyArray<MountType> = ["clip", "hook"];
 
 function readNum(
   key: string,
@@ -209,9 +211,15 @@ const initialHook = (
     ? urlParams.get("hs")
     : "j-hook"
 ) as HookStyle;
+const initialMount = (
+  VALID_MOUNTS.includes(urlParams.get("mt") as MountType)
+    ? urlParams.get("mt")
+    : "clip"
+) as MountType;
 
 const lang = new State<Lang>(initialLang);
 const shape = new State<ShapeType>(initialShape);
+const mountType = new State<MountType>(initialMount);
 const levels = new State(readNum("lv", START_LEVELS, MIN_LEVELS, MAX_LEVELS));
 const cylinderHeight = new State(
   readNum("h", START_HEIGHT, MIN_CYLINDER_HEIGHT, MAX_CYLINDER_HEIGHT),
@@ -438,23 +446,26 @@ function currentTargetParams(): ModelParams {
     holeCount: holeCount.latest,
     holeDiameter: modelDimensions.holeDiameter.latest,
     clipTolerance: clipTolerance.latest,
+    mountType: mountType.latest,
     boardMountHoles: boardMountHoles.latest,
   };
 }
 
 function scheduleTmfUpdate() {
   const p = currentTargetParams();
+  const mountSuffix =
+    p.shape !== "board" && p.mountType === "hook" ? "-hang" : "";
   let baseName: string;
   if (p.shape === "board") {
     baseName = `skapa-board-${Math.round(p.width)}x${Math.round(p.depth)}-5mm`;
   } else if (p.shape === "cylinder") {
-    baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}`;
+    baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}${mountSuffix}`;
   } else if (p.shape === "bracket") {
-    baseName = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
+    baseName = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   } else if (p.shape === "hook") {
-    baseName = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
+    baseName = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   } else {
-    baseName = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}`;
+    baseName = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   }
   tmfLoader.load(buildModel(p), baseName);
 }
@@ -462,6 +473,7 @@ function scheduleTmfUpdate() {
 State.watch(
   [
     shape,
+    mountType,
     modelDimensions.height,
     modelDimensions.width,
     modelDimensions.depth,
@@ -554,6 +566,7 @@ ANIMATED_DIMS.forEach((dim) =>
 // Discrete parameter changes trigger immediate model reload
 [
   shape,
+  mountType,
   openBottom,
   dividers,
   cornerStyle,
@@ -650,6 +663,23 @@ const shapeCtrl = shapeSelector(shape.latest, (next) => {
   }
 });
 controls.append(shapeCtrl.wrapper);
+
+// 1a. Mount type selector (卡扣式 / 挂扣式)
+const mountTypeCtrl = optionGroup<MountType>(
+  "固定方式",
+  [
+    { id: "clip", label: "卡扣式" },
+    { id: "hook", label: "挂扣式" },
+  ],
+  mountType.latest,
+  (next) => {
+    mountType.send(next);
+    targetCameraZ.send(TOP_CAMERA_Z);
+    partPositioning.send({ tag: "static", position: 0 });
+  },
+);
+controls.append(mountTypeCtrl.wrapper);
+mountType.addListener((val) => mountTypeCtrl.setActive(val));
 
 // 1b. Bracket corner style selector (直角 / 圆角 / 倒角)
 const cornerStyleCtrl = optionGroup<CornerStyle>(
@@ -924,6 +954,7 @@ function syncShapeUI(s: ShapeType) {
     depthCtrl.label.textContent = t.labels.innerDepth;
   }
 
+  show(mountTypeCtrl.wrapper, s !== "board");
   show(cornerStyleCtrl.wrapper, s === "bracket");
   show(hookStyleCtrl.wrapper, s === "hook");
   show(levelsCtrl.wrapper, s !== "cylinder" && s !== "board");
@@ -958,6 +989,7 @@ function applyLanguage(l: Lang) {
   langBtn.textContent = t.actions.langSwitch;
 
   shapeCtrl.setLabels(t.shapes);
+  mountTypeCtrl.setLabels(t.labels.mountType, t.mounts);
   cornerStyleCtrl.setLabels(t.labels.cornerStyle, t.corners);
   hookStyleCtrl.setLabels(t.labels.hookStyle, t.hooks);
   viewCtrl.setLabels(t.views);
@@ -1286,6 +1318,9 @@ function buildShareUrl(): string {
   ) {
     params.set("ob", "1");
   }
+  if (mountType.latest !== "clip") {
+    params.set("mt", mountType.latest);
+  }
   if (clipTolerance.latest !== 0) {
     params.set("tol", String(clipTolerance.latest));
   }
@@ -1563,6 +1598,7 @@ function loop(nowMillis: DOMHighResTimeStamp) {
         holeCount: holeCount.latest,
         holeDiameter: animations.holeDiameter.current,
         clipTolerance: clipTolerance.latest,
+        mountType: mountType.latest,
         boardMountHoles: boardMountHoles.latest,
       },
       seq,

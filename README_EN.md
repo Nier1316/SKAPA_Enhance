@@ -39,11 +39,12 @@ Design and export ready-to-slice **`.3MF`** and **`.STL`** accessories for IKEA 
 | **Tool Rack** | Screwdrivers, brushes, hex keys, drill bits | Levels, width, depth, hole count (1–8), hole diameter (6–35mm) with bidirectional fit constraints |
 
 ### 2. Built for Real-World 3D Printing
-* **Auto-Centered Clips & 45° Support-Free Chamfers**: Clips center automatically horizontally & vertically on the 40mm SKÅDIS grid; any elevated clip receives a 45° bottom chamfer so zero supports are needed.
-* **Clip Fit Tolerance Tuning**: Expand **Advanced Print Settings** to fine-tune clip fit from `-0.20mm` (looser) to `+0.20mm` (tighter) in `0.05mm` increments for your specific printer and filament.
+* **Dual Mount Modes (Snap Clip / Hang Hook)**: Every accessory supports switching between **Snap Clip** (tight, 45° support-free underside chamfer) and **Hang Hook** (classic IKEA SKÅDIS drop-in hanging hook sized for 5mm boards & 5×15mm slots for quick tool-free swapping).
+* **Auto-Centered Grid Alignment**: Clips and hooks center automatically horizontally & vertically on the 40mm SKÅDIS grid.
+* **Mount Fit Tolerance Tuning**: Expand **Advanced Print Settings** to fine-tune mount fit from `-0.20mm` (looser) to `+0.20mm` (tighter) in `0.05mm` increments for your specific printer and filament.
 * **Dual 3MF & STL Export**: Instant binary STL and 3MF export directly from the browser.
-* **Shareable Config URLs**: Copy a URL capturing the exact shape, dimensions, and tolerance to share or bookmark.
-* **Bilingual UI (中文 / EN) & 3-Angle Preview**: Instant language switch and **Front / Back Clips / Bottom** camera presets.
+* **Shareable Config URLs**: Copy a URL capturing the exact shape, mount style, dimensions, and tolerance to share or bookmark.
+* **Bilingual UI (中文 / EN) & 3-Angle Preview**: Instant language switch and **Front / Back Mount / Bottom** camera presets.
 
 ---
 
@@ -64,7 +65,7 @@ npm run format   # Format with Prettier
 
 ## Slicing Recommendations
 
-1. **Orientation**: Exported parts sit flat on `Z = 0`—slice directly with **Supports: Off**.
+1. **Orientation & Supports**: Exported parts sit flat on `Z = 0`. **Snap Clip** parts are 100% support-free; single-row **Hang Hook** parts sit flush on the bed, while multi-row hang hooks benefit from light supports under upper hooks.
 2. **Layer Height**: `0.2mm` (`0.2–0.28mm` works great).
 3. **Filament & Walls**: **PLA** for light bins; **PETG / PLA+ / ABS** with `3–4` wall loops for load-bearing hooks, brackets, and tool racks.
 4. **Fit Tuning**: If clips feel tight on your board, adjust **Clip Fit** to `-0.05mm` or `-0.10mm`; increase to `+0.05mm` if too loose.

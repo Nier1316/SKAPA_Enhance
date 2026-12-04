@@ -14,6 +14,8 @@ export type CornerStyle = "square" | "rounded" | "chamfered";
 
 export type HookStyle = "j-hook" | "angled" | "double" | "l-hook";
 
+export type MountType = "clip" | "hook";
+
 export interface ModelParams {
   shape: ShapeType;
   height: number;
@@ -31,6 +33,7 @@ export interface ModelParams {
   holeCount: number;
   holeDiameter: number;
   clipTolerance: number;
+  mountType: MountType;
   boardMountHoles: boolean;
 }
 
@@ -149,36 +152,81 @@ export async function clips(
   return [clipR.trimByPlane(n, 0), clipL.trimByPlane(n, 0)];
 }
 
-// Attach IKEA SKADIS clips to a flat back face at y = backY (centered horizontally & vertically)
+// Classic IKEA SKADIS downward hanging hook (挂扣式):
+// Slides horizontally into the 5x15mm slot (total height 10mm < 11.96mm usable slot height),
+// then drops down 5.5mm to catch behind the 5mm official board.
+export const HANG_HOOK_HEIGHT = 10;
+
+export async function hangingHook(tolerance: number = 0): Promise<Manifold> {
+  const { CrossSection } = await ManifoldModule.get();
+  // Positive tolerance widens hook slightly (tighter lateral fit); negative narrows (looser fit)
+  const dt = Math.max(-0.25, Math.min(0.25, tolerance));
+  const hookWidth = 4.6 + 2 * dt; // 4.6mm default inside 5.0mm slot
+  const boardClearance = 5.15 - dt * 0.5; // clears 5.0mm IKEA SKADIS board
+  const tongueThick = 3.0;
+  const neckHeight = 4.5;
+  const dropDepth = HANG_HOOK_HEIGHT - neckHeight; // 5.5mm downward catch behind board
+
+  const yBack = -boardClearance;
+  const yTip = -(boardClearance + tongueThick);
+
+  // 2D side profile in (y, z) plane (strictly CCW for Manifold CrossSection),
+  // extruded along X centered at x = 0: extrudeSideProfile maps 2D u -> +Y, 2D v -> +Z.
+  const pts: Vec2[] = [
+    [0.2, dropDepth], // slight overlap into back wall for watertight union
+    [0.2, HANG_HOOK_HEIGHT],
+    [yTip + 1.5, HANG_HOOK_HEIGHT], // 1.5mm top-back chamfer for smooth entry
+    [yTip, HANG_HOOK_HEIGHT - 1.5],
+    [yTip, 1.0],
+    [yTip + 1.0, 0], // 1mm bottom-tip chamfer for easy insertion
+    [yBack, 0],
+    [yBack, dropDepth],
+  ];
+
+  return extrudeSideProfile(new CrossSection(pts), hookWidth);
+}
+
+// Attach IKEA SKADIS mounts (snap-fit clips OR hanging hooks) to a flat back face at y = backY
 async function attachClips(
   body: Manifold,
   backY: number,
   flatBackWidth: number,
   height: number,
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const padding = 5; /* mm */
   const W = Math.max(0, flatBackWidth - 2 * padding);
-  const gw = 40; // (horizontal) gap between clip origins
+  const gw = 40; // (horizontal) gap between mount origins
   const N = Math.max(1, Math.floor(W / gw + 1));
   const M = N - 1;
   const dx = ((-1 * M) / 2) * gw;
 
-  const H = Math.max(0, height - CLIP_HEIGHT);
-  const gh = 40; // (vertical) gap between clip origins
+  const mountH = mountType === "hook" ? HANG_HOOK_HEIGHT : CLIP_HEIGHT;
+  const H = Math.max(0, height - mountH);
+  const gh = 40; // (vertical) gap between mount origins
   const NV = Math.max(1, Math.floor(H / gh + 1));
-  const totalClipSpan = (NV - 1) * gh + CLIP_HEIGHT;
-  const dz = Math.max(0, (height - totalClipSpan) / 2);
+  const totalSpan = (NV - 1) * gh + mountH;
+  let dz = Math.max(0, (height - totalSpan) / 2);
+  // For hanging hooks on short 1-level parts, keep bottom tongue flush on Z=0 for support-free printing
+  if (mountType === "hook" && dz < 2.0) {
+    dz = 0;
+  }
 
   let res = body;
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < NV; j++) {
       const zPos = dz + j * gh;
-      // Chamfer underside whenever the clip does not sit directly on the z=0 build plate
-      const chamfer = zPos > 0.05;
-      const [clipL, clipR] = await clips(chamfer, clipTolerance);
-      res = res.add(clipL.translate(i * gw + dx, backY, zPos));
-      res = res.add(clipR.translate(i * gw + dx, backY, zPos));
+      if (mountType === "hook") {
+        const hk = await hangingHook(clipTolerance);
+        res = res.add(hk.translate(i * gw + dx, backY, zPos));
+      } else {
+        // Chamfer underside whenever the clip does not sit directly on the z=0 build plate
+        const chamfer = zPos > 0.05;
+        const [clipL, clipR] = await clips(chamfer, clipTolerance);
+        res = res.add(clipL.translate(i * gw + dx, backY, zPos));
+        res = res.add(clipR.translate(i * gw + dx, backY, zPos));
+      }
     }
   }
   return res;
@@ -222,6 +270,7 @@ export async function box(
   openBottom: boolean = false,
   dividers: number = 0,
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -239,7 +288,14 @@ export async function box(
   }
 
   const flatBackWidth = Math.max(16, width - 2 * radius);
-  return attachClips(res, -depth / 2, flatBackWidth, height, clipTolerance);
+  return attachClips(
+    res,
+    -depth / 2,
+    flatBackWidth,
+    height,
+    clipTolerance,
+    mountType,
+  );
 }
 
 // 2. Cylinder / Ring Holder (smooth tangent-bridged flat back for SKADIS clips)
@@ -250,6 +306,7 @@ export async function cylinderHolder(
   bottom: number,
   openBottom: boolean = false,
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   const safeWall = Math.max(0.8, wall);
@@ -286,7 +343,14 @@ export async function cylinderHolder(
         .translate([0, 0, effectiveBottom]);
 
   const body = outer.subtract(innerNeg);
-  return attachClips(body, -outerR, backPlateWidth, safeHeight, clipTolerance);
+  return attachClips(
+    body,
+    -outerR,
+    backPlateWidth,
+    safeHeight,
+    clipTolerance,
+    mountType,
+  );
 }
 
 // 3. U-Cradle (front-open slot holder for phones, remotes, tools, power banks)
@@ -300,6 +364,7 @@ export async function cradleHolder(
   openBottom: boolean = false,
   slotPercent: number = 60,
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -318,7 +383,14 @@ export async function cradleHolder(
   res = res.subtract(cutout);
 
   const flatBackWidth = Math.max(16, width - 2 * radius);
-  return attachClips(res, -depth / 2, flatBackWidth, height, clipTolerance);
+  return attachClips(
+    res,
+    -depth / 2,
+    flatBackWidth,
+    height,
+    clipTolerance,
+    mountType,
+  );
 }
 
 // Helper: 2D rectangle centered at (0,0) with flat back edge (y = -d/2) and styled front corners (y = +d/2)
@@ -367,6 +439,7 @@ export async function shelfBracket(
   lipHeight: number,
   cornerStyle: CornerStyle = "square",
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -439,7 +512,7 @@ export async function shelfBracket(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height, clipTolerance);
+  return attachClips(body, backY, effectiveW, height, clipTolerance, mountType);
 }
 
 // Helper: Extrude a 2D (y, z) side profile along X centered at x = 0
@@ -460,6 +533,7 @@ export async function pegHook(
   lipHeight: number,
   hookStyle: HookStyle = "j-hook",
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
 
@@ -497,7 +571,14 @@ export async function pegHook(
       0,
     ]);
 
-    return attachClips(backPlate.add(peg), backY, backW, height, clipTolerance);
+    return attachClips(
+      backPlate.add(peg),
+      backY,
+      backW,
+      height,
+      clipTolerance,
+      mountType,
+    );
   }
 
   if (hookStyle === "j-hook") {
@@ -573,6 +654,7 @@ export async function pegHook(
       backW,
       height,
       clipTolerance,
+      mountType,
     );
   }
 
@@ -641,6 +723,7 @@ export async function pegHook(
       totalW,
       height,
       clipTolerance,
+      mountType,
     );
   }
 
@@ -653,7 +736,14 @@ export async function pegHook(
   const prong = extrudeSideProfile(buildProngProfile(totalD), prongW).translate(
     [0, backY, 0],
   );
-  return attachClips(backPlate.add(prong), backY, backW, height, clipTolerance);
+  return attachClips(
+    backPlate.add(prong),
+    backY,
+    backW,
+    height,
+    clipTolerance,
+    mountType,
+  );
 }
 
 // 6. Tool Rack (horizontal perforated plate with circular holes & side gussets)
@@ -665,6 +755,7 @@ export async function toolRack(
   holeCount: number,
   holeDiameter: number,
   clipTolerance: number = 0,
+  mountType: MountType = "clip",
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -719,7 +810,7 @@ export async function toolRack(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height, clipTolerance);
+  return attachClips(body, backY, effectiveW, height, clipTolerance, mountType);
 }
 
 // 7. IKEA SKADIS Pegboard / 洞洞板本体 (fixed 5mm official IKEA thickness, lies flat on Z=0)
@@ -807,6 +898,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.openBottom,
         params.dividers,
         params.clipTolerance,
+        params.mountType,
       );
     case "cylinder":
       return cylinderHolder(
@@ -816,6 +908,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.bottom,
         params.openBottom,
         params.clipTolerance,
+        params.mountType,
       );
     case "cradle":
       return cradleHolder(
@@ -828,6 +921,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.openBottom,
         params.slotPercent,
         params.clipTolerance,
+        params.mountType,
       );
     case "bracket":
       return shelfBracket(
@@ -839,6 +933,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.lipHeight,
         params.cornerStyle,
         params.clipTolerance,
+        params.mountType,
       );
     case "hook":
       return pegHook(
@@ -850,6 +945,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.lipHeight,
         params.hookStyle,
         params.clipTolerance,
+        params.mountType,
       );
     case "rack":
       return toolRack(
@@ -860,6 +956,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.holeCount,
         params.holeDiameter,
         params.clipTolerance,
+        params.mountType,
       );
     case "board":
       return skadisBoard(

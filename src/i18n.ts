@@ -1,4 +1,9 @@
-import type { CornerStyle, HookStyle, ShapeType } from "./model/manifold";
+import type {
+  CornerStyle,
+  HookStyle,
+  MountType,
+  ShapeType,
+} from "./model/manifold";
 import type { ViewPreset } from "./controls";
 
 export type Lang = "zh" | "en";
@@ -15,6 +20,10 @@ export const STRINGS = {
       rack: "多孔架",
       board: "洞洞板",
     } as Record<ShapeType, string>,
+    mounts: {
+      clip: "卡扣式",
+      hook: "挂扣式",
+    } as Record<MountType, string>,
     corners: {
       square: "直角",
       rounded: "圆角",
@@ -28,10 +37,11 @@ export const STRINGS = {
     } as Record<HookStyle, string>,
     views: {
       front: "正面",
-      back: "背面卡扣",
+      back: "背面固定",
       bottom: "底面",
     } as Record<ViewPreset, string>,
     labels: {
+      mountType: "固定方式",
       levels: "层数",
       height: "高度",
       innerWidth: "内宽",
@@ -55,8 +65,9 @@ export const STRINGS = {
       boardHeight: "板高",
       boardMountHoles: "四角安装孔",
       advanced: "高级打印设置",
-      clipTolerance: "卡扣公差",
-      clipToleranceHint: "负值更松，正值更紧（默认 0mm）",
+      clipTolerance: "配合公差",
+      clipToleranceHint:
+        "负值更松，正值更紧（默认 0mm）；多层挂扣式建议为上层挂钩添加轻支撑",
     },
     actions: {
       download3mf: "导出 3MF",
@@ -68,7 +79,7 @@ export const STRINGS = {
     about: {
       usageTitle: "使用说明",
       usageBody:
-        "选择所需的支架形状（方形盒、圆筒/环、U型架、挂托、挂钩、多孔架），调整尺寸与打印公差后即可导出 3MF 或 STL 模型。所有结构均为零支撑设计，推荐层高 0.2 — 0.28mm。",
+        "选择所需的支架形状（方形盒、圆筒/环、U型架、挂托、挂钩、多孔架）及固定方式（卡扣式或挂扣式），调整尺寸与配合公差后即可导出 3MF 或 STL 模型。推荐层高 0.2 — 0.28mm。",
       implTitle: "技术实现",
       implBodyPrefix: "纯浏览器端参数化建模工具：使用",
       implBodyMid: "实时执行 3D 布尔运算，基于",
@@ -91,6 +102,10 @@ export const STRINGS = {
       rack: "Rack",
       board: "Pegboard",
     } as Record<ShapeType, string>,
+    mounts: {
+      clip: "Snap Clip",
+      hook: "Hang Hook",
+    } as Record<MountType, string>,
     corners: {
       square: "Square",
       rounded: "Rounded",
@@ -104,10 +119,11 @@ export const STRINGS = {
     } as Record<HookStyle, string>,
     views: {
       front: "Front",
-      back: "Back Clips",
+      back: "Back Mount",
       bottom: "Bottom",
     } as Record<ViewPreset, string>,
     labels: {
+      mountType: "Mount",
       levels: "Levels",
       height: "Height",
       innerWidth: "Width",
@@ -131,8 +147,9 @@ export const STRINGS = {
       boardHeight: "Board H",
       boardMountHoles: "Corner Holes",
       advanced: "Advanced Print Settings",
-      clipTolerance: "Clip Fit",
-      clipToleranceHint: "Negative = looser, Positive = tighter (default 0mm)",
+      clipTolerance: "Mount Fit",
+      clipToleranceHint:
+        "Negative = looser, Positive = tighter (default 0mm); multi-row hang hooks benefit from light supports",
     },
     actions: {
       download3mf: "Download 3MF",
@@ -144,7 +161,7 @@ export const STRINGS = {
     about: {
       usageTitle: "Usage",
       usageBody:
-        "Choose a pegboard accessory shape (Box, Cylinder, U-Cradle, Bracket, Hook, or Tool Rack), tune dimensions and clip fit tolerance, then export as 3MF or STL. All parts are designed for support-free printing at 0.2 — 0.28mm layer height.",
+        "Choose a pegboard accessory shape (Box, Cylinder, U-Cradle, Bracket, Hook, or Tool Rack) and mount style (Snap Clip or Hang Hook), tune dimensions and fit tolerance, then export as 3MF or STL. Recommended layer height: 0.2 — 0.28mm.",
       implTitle: "Implementation",
       implBodyPrefix: "100% client-side parametric generator powered by",
       implBodyMid: "for in-browser CSG geometry and",
