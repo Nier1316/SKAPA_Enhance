@@ -25,6 +25,10 @@ export const STRINGS = {
       skadis: "宜家 SKÅDIS (5mm)",
       square10: "方孔 10×10 (1.5mm)",
     } as Record<BoardStandard, string>,
+    boardsShort: {
+      skadis: "SKÅDIS 5mm",
+      square10: "方孔 10×10 · 1.5mm",
+    } as Record<BoardStandard, string>,
     mounts: {
       clip: "卡扣式",
       hook: "挂扣式",
@@ -70,7 +74,7 @@ export const STRINGS = {
       boardWidth: "板宽",
       boardHeight: "板高",
       boardMountHoles: "四角安装孔",
-      advanced: "高级打印设置",
+      advanced: "板型与安装",
       clipTolerance: "配合公差",
       clipToleranceHint:
         "负值更松，正值更紧（默认 0mm）；多层挂扣式建议为上层挂钩添加轻支撑",
@@ -111,6 +115,10 @@ export const STRINGS = {
     boards: {
       skadis: "SKÅDIS (5mm)",
       square10: "Square 10×10 (1.5mm)",
+    } as Record<BoardStandard, string>,
+    boardsShort: {
+      skadis: "SKÅDIS 5mm",
+      square10: "Square 10×10 · 1.5mm",
     } as Record<BoardStandard, string>,
     mounts: {
       clip: "Snap Clip",
@@ -157,7 +165,7 @@ export const STRINGS = {
       boardWidth: "Board W",
       boardHeight: "Board H",
       boardMountHoles: "Corner Holes",
-      advanced: "Advanced Print Settings",
+      advanced: "Board & Mount",
       clipTolerance: "Mount Fit",
       clipToleranceHint:
         "Negative = looser, Positive = tighter (default 0mm); multi-row hang hooks benefit from light supports",

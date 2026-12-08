@@ -683,7 +683,28 @@ const shapeCtrl = shapeSelector(shape.latest, (next) => {
 });
 controls.append(shapeCtrl.wrapper);
 
-// 1a0. Pegboard standard selector (宜家 SKÅDIS 5mm / 方孔 10×10 1.5mm)
+// 1a. Collapsible Board & Mount configuration (洞洞板规格 + 固定方式 + 配合公差)
+const mountConfigDetails = document.createElement("details");
+mountConfigDetails.className = "mount-config-section";
+
+const mountConfigSummary = document.createElement("summary");
+mountConfigSummary.className = "mount-config-summary";
+
+const mountConfigTitle = document.createElement("span");
+mountConfigTitle.className = "mount-config-title";
+mountConfigTitle.textContent = STRINGS[lang.latest].labels.advanced;
+
+const mountConfigBadge = document.createElement("span");
+mountConfigBadge.className = "mount-config-badge";
+
+mountConfigSummary.append(mountConfigTitle, mountConfigBadge);
+mountConfigDetails.append(mountConfigSummary);
+
+const mountConfigBody = document.createElement("div");
+mountConfigBody.className = "mount-config-body";
+mountConfigDetails.append(mountConfigBody);
+
+// Pegboard standard selector (宜家 SKÅDIS 5mm / 方孔 10×10 1.5mm)
 const boardStandardCtrl = optionGroup<BoardStandard>(
   "洞洞板",
   [
@@ -699,10 +720,10 @@ const boardStandardCtrl = optionGroup<BoardStandard>(
     }
   },
 );
-controls.append(boardStandardCtrl.wrapper);
+mountConfigBody.append(boardStandardCtrl.wrapper);
 boardStandard.addListener((val) => boardStandardCtrl.setActive(val));
 
-// 1a. Mount type selector (卡扣式 / 挂扣式)
+// Mount type selector (卡扣式 / 挂扣式)
 const mountTypeCtrl = optionGroup<MountType>(
   "固定方式",
   [
@@ -716,8 +737,44 @@ const mountTypeCtrl = optionGroup<MountType>(
     partPositioning.send({ tag: "static", position: 0 });
   },
 );
-controls.append(mountTypeCtrl.wrapper);
+mountConfigBody.append(mountTypeCtrl.wrapper);
 mountType.addListener((val) => mountTypeCtrl.setActive(val));
+
+// Clip / mount fit tolerance slider
+const clipTolCtrl = rangeControl("clip-tol", {
+  name: STRINGS[lang.latest].labels.clipTolerance,
+  min: String(MIN_CLIP_TOLERANCE),
+  max: String(MAX_CLIP_TOLERANCE),
+  sliderMin: String(MIN_CLIP_TOLERANCE),
+  sliderMax: String(MAX_CLIP_TOLERANCE),
+  step: "0.05",
+});
+mountConfigBody.append(clipTolCtrl.wrapper);
+
+const advHint = document.createElement("p");
+advHint.className = "advanced-hint";
+advHint.textContent = STRINGS[lang.latest].labels.clipToleranceHint;
+mountConfigBody.append(advHint);
+
+controls.append(mountConfigDetails);
+
+function updateMountConfigBadge() {
+  const t = STRINGS[lang.latest];
+  const parts: string[] = [t.boardsShort[boardStandard.latest]];
+  if (shape.latest !== "board") {
+    parts.push(t.mounts[mountType.latest]);
+    if (clipTolerance.latest !== 0) {
+      const sign = clipTolerance.latest > 0 ? "+" : "";
+      parts.push(`${sign}${clipTolerance.latest.toFixed(2)}mm`);
+    }
+  }
+  mountConfigBadge.textContent = parts.join(" · ");
+}
+
+State.watch(
+  [lang, shape, boardStandard, mountType, clipTolerance],
+  updateMountConfigBadge,
+);
 
 // 1b. Bracket corner style selector (直角 / 圆角 / 倒角)
 const cornerStyleCtrl = optionGroup<CornerStyle>(
@@ -887,33 +944,6 @@ const boardHolesCtrl = toggleControl("board-holes", {
 });
 controls.append(boardHolesCtrl.wrapper);
 
-// 10. Advanced print settings collapsible (Clip fit tolerance)
-const advDetails = document.createElement("details");
-advDetails.className = "advanced-section";
-if (clipTolerance.latest !== 0) {
-  advDetails.open = true;
-}
-const advSummary = document.createElement("summary");
-advSummary.textContent = STRINGS[lang.latest].labels.advanced;
-advDetails.append(advSummary);
-
-const clipTolCtrl = rangeControl("clip-tol", {
-  name: STRINGS[lang.latest].labels.clipTolerance,
-  min: String(MIN_CLIP_TOLERANCE),
-  max: String(MAX_CLIP_TOLERANCE),
-  sliderMin: String(MIN_CLIP_TOLERANCE),
-  sliderMax: String(MAX_CLIP_TOLERANCE),
-  step: "0.05",
-});
-advDetails.append(clipTolCtrl.wrapper);
-
-const advHint = document.createElement("p");
-advHint.className = "advanced-hint";
-advHint.textContent = STRINGS[lang.latest].labels.clipToleranceHint;
-advDetails.append(advHint);
-
-controls.append(advDetails);
-
 function minInnerWidthForCurrentShape(): number {
   if (shape.latest === "cylinder") {
     return MIN_CYLINDER_INNER_DIA;
@@ -1015,7 +1045,8 @@ function syncShapeUI(s: ShapeType) {
   show(boardWidthCtrl.wrapper, s === "board");
   show(boardHeightCtrl.wrapper, s === "board");
   show(boardHolesCtrl.wrapper, s === "board");
-  show(advDetails, s !== "board");
+  show(clipTolCtrl.wrapper, s !== "board");
+  show(advHint, s !== "board");
 
   updateWidthBoundsForShape();
 }
@@ -1046,9 +1077,10 @@ function applyLanguage(l: Lang) {
   boardHeightCtrl.label.textContent = t.labels.boardHeight;
   boardHolesCtrl.label.textContent = t.labels.boardMountHoles;
 
-  advSummary.textContent = t.labels.advanced;
+  mountConfigTitle.textContent = t.labels.advanced;
   clipTolCtrl.label.textContent = t.labels.clipTolerance;
   advHint.textContent = t.labels.clipToleranceHint;
+  updateMountConfigBadge();
 
   link3mf.textContent = t.actions.download3mf;
   linkStl.textContent = t.actions.downloadStl;
