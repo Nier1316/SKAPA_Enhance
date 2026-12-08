@@ -5,7 +5,10 @@ import { Renderer } from "./rendering/renderer";
 
 import {
   CLIP_HEIGHT,
+  SKADIS_GRID_PITCH,
+  SQUARE10_GRID_PITCH,
   buildModel,
+  type BoardStandard,
   type CornerStyle,
   type HookStyle,
   type ModelParams,
@@ -182,6 +185,7 @@ const VALID_HOOKS: ReadonlyArray<HookStyle> = [
   "l-hook",
 ];
 const VALID_MOUNTS: ReadonlyArray<MountType> = ["clip", "hook"];
+const VALID_BOARDS: ReadonlyArray<BoardStandard> = ["skadis", "square10"];
 
 function readNum(
   key: string,
@@ -216,9 +220,15 @@ const initialMount = (
     ? urlParams.get("mt")
     : "clip"
 ) as MountType;
+const initialBoard = (
+  VALID_BOARDS.includes(urlParams.get("bd") as BoardStandard)
+    ? urlParams.get("bd")
+    : "skadis"
+) as BoardStandard;
 
 const lang = new State<Lang>(initialLang);
 const shape = new State<ShapeType>(initialShape);
+const boardStandard = new State<BoardStandard>(initialBoard);
 const mountType = new State<MountType>(initialMount);
 const levels = new State(readNum("lv", START_LEVELS, MIN_LEVELS, MAX_LEVELS));
 const cylinderHeight = new State(
@@ -278,13 +288,17 @@ const modelDimensions = {
 };
 
 // Sync height, wall, bottom, outer width, and outer depth from primary user states
-State.watch([shape, levels, cylinderHeight], () => {
+State.watch([shape, levels, cylinderHeight, boardStandard], () => {
   if (shape.latest === "cylinder") {
     modelDimensions.height.send(cylinderHeight.latest);
   } else {
     const lv = levels.latest;
+    const pitch =
+      boardStandard.latest === "square10"
+        ? SQUARE10_GRID_PITCH
+        : SKADIS_GRID_PITCH;
     modelDimensions.height.send(
-      lv * CLIP_HEIGHT + (lv - 1) * (40 - CLIP_HEIGHT),
+      lv * CLIP_HEIGHT + (lv - 1) * (pitch - CLIP_HEIGHT),
     );
   }
 });
@@ -447,25 +461,28 @@ function currentTargetParams(): ModelParams {
     holeDiameter: modelDimensions.holeDiameter.latest,
     clipTolerance: clipTolerance.latest,
     mountType: mountType.latest,
+    boardStandard: boardStandard.latest,
     boardMountHoles: boardMountHoles.latest,
   };
 }
 
 function scheduleTmfUpdate() {
   const p = currentTargetParams();
+  const boardTag = p.boardStandard === "square10" ? "-sq10" : "";
   const mountSuffix =
     p.shape !== "board" && p.mountType === "hook" ? "-hang" : "";
   let baseName: string;
   if (p.shape === "board") {
-    baseName = `skapa-board-${Math.round(p.width)}x${Math.round(p.depth)}-5mm`;
+    const thickTag = p.boardStandard === "square10" ? "1.5mm" : "5mm";
+    baseName = `skapa-board${boardTag}-${Math.round(p.width)}x${Math.round(p.depth)}-${thickTag}`;
   } else if (p.shape === "cylinder") {
-    baseName = `skapa-cylinder-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}${mountSuffix}`;
+    baseName = `skapa-cylinder${boardTag}-id${Math.round(innerWidth.latest)}-w${p.wall}-h${Math.round(p.height)}${mountSuffix}`;
   } else if (p.shape === "bracket") {
-    baseName = `skapa-bracket-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
+    baseName = `skapa-bracket${boardTag}-${p.cornerStyle}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   } else if (p.shape === "hook") {
-    baseName = `skapa-hook-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
+    baseName = `skapa-hook${boardTag}-${p.hookStyle}-${Math.round(innerWidth.latest)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   } else {
-    baseName = `skapa-${p.shape}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
+    baseName = `skapa-${p.shape}${boardTag}-${Math.round(p.width)}-${Math.round(p.depth)}-${Math.round(p.height)}${mountSuffix}`;
   }
   tmfLoader.load(buildModel(p), baseName);
 }
@@ -473,6 +490,7 @@ function scheduleTmfUpdate() {
 State.watch(
   [
     shape,
+    boardStandard,
     mountType,
     modelDimensions.height,
     modelDimensions.width,
@@ -566,6 +584,7 @@ ANIMATED_DIMS.forEach((dim) =>
 // Discrete parameter changes trigger immediate model reload
 [
   shape,
+  boardStandard,
   mountType,
   openBottom,
   dividers,
@@ -663,6 +682,25 @@ const shapeCtrl = shapeSelector(shape.latest, (next) => {
   }
 });
 controls.append(shapeCtrl.wrapper);
+
+// 1a0. Pegboard standard selector (宜家 SKÅDIS 5mm / 方孔 10×10 1.5mm)
+const boardStandardCtrl = optionGroup<BoardStandard>(
+  "洞洞板",
+  [
+    { id: "skadis", label: "宜家 SKÅDIS (5mm)" },
+    { id: "square10", label: "方孔 10×10 (1.5mm)" },
+  ],
+  boardStandard.latest,
+  (next) => {
+    boardStandard.send(next);
+    if (shape.latest !== "board") {
+      targetCameraZ.send(TOP_CAMERA_Z);
+      partPositioning.send({ tag: "static", position: 0 });
+    }
+  },
+);
+controls.append(boardStandardCtrl.wrapper);
+boardStandard.addListener((val) => boardStandardCtrl.setActive(val));
 
 // 1a. Mount type selector (卡扣式 / 挂扣式)
 const mountTypeCtrl = optionGroup<MountType>(
@@ -989,6 +1027,7 @@ function applyLanguage(l: Lang) {
   langBtn.textContent = t.actions.langSwitch;
 
   shapeCtrl.setLabels(t.shapes);
+  boardStandardCtrl.setLabels(t.labels.boardStandard, t.boards);
   mountTypeCtrl.setLabels(t.labels.mountType, t.mounts);
   cornerStyleCtrl.setLabels(t.labels.cornerStyle, t.corners);
   hookStyleCtrl.setLabels(t.labels.hookStyle, t.hooks);
@@ -1279,6 +1318,9 @@ function buildShareUrl(): string {
   const params = new URLSearchParams();
   const s = shape.latest;
   params.set("shape", s);
+  if (boardStandard.latest !== "skadis") {
+    params.set("bd", boardStandard.latest);
+  }
   if (lang.latest !== "zh") params.set("lang", lang.latest);
   if (s === "board") {
     params.set("bw", String(boardWidth.latest));
@@ -1599,6 +1641,7 @@ function loop(nowMillis: DOMHighResTimeStamp) {
         holeDiameter: animations.holeDiameter.current,
         clipTolerance: clipTolerance.latest,
         mountType: mountType.latest,
+        boardStandard: boardStandard.latest,
         boardMountHoles: boardMountHoles.latest,
       },
       seq,

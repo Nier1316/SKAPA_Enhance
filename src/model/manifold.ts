@@ -6,6 +6,10 @@ import manifold_wasm from "manifold-3d/manifold.wasm?url";
 // NOTE: all values are in mm
 
 export const CLIP_HEIGHT = 12;
+export const SKADIS_GRID_PITCH = 40;
+export const SQUARE10_GRID_PITCH = 38;
+export const SQUARE10_CLIP_HEIGHT = 9.2;
+export const SQUARE10_HANG_HOOK_HEIGHT = 9.0;
 
 export type ShapeType =
   "box" | "cylinder" | "cradle" | "bracket" | "hook" | "rack" | "board";
@@ -15,6 +19,8 @@ export type CornerStyle = "square" | "rounded" | "chamfered";
 export type HookStyle = "j-hook" | "angled" | "double" | "l-hook";
 
 export type MountType = "clip" | "hook";
+
+export type BoardStandard = "skadis" | "square10";
 
 export interface ModelParams {
   shape: ShapeType;
@@ -34,6 +40,7 @@ export interface ModelParams {
   holeDiameter: number;
   clipTolerance: number;
   mountType: MountType;
+  boardStandard: BoardStandard;
   boardMountHoles: boolean;
 }
 
@@ -186,7 +193,81 @@ export async function hangingHook(tolerance: number = 0): Promise<Manifold> {
   return extrudeSideProfile(new CrossSection(pts), hookWidth);
 }
 
-// Attach IKEA SKADIS mounts (snap-fit clips OR hanging hooks) to a flat back face at y = backY
+// 10x10mm square-hole pegboard (38mm pitch, 1.5mm thick metal plate):
+// Split-tab forward-cantilever snap clip (100% support-free with 45-deg bottom chamfer)
+async function square10ClipRCrossSection(
+  tolerance: number = 0,
+): Promise<CrossSection> {
+  const { CrossSection } = await ManifoldModule.get();
+  const dt = Math.max(-0.25, Math.min(0.25, tolerance));
+  const boardDepth = 1.75 - dt * 0.5; // clears 1.5mm painted steel board
+  const xIn = 3.7 + dt;
+  const xOut = 4.75 + dt; // 9.5mm neck width inside 10.0mm square hole
+  const xBarb = 5.25 + dt; // 10.5mm barb span (~5.8% flex strain, matches SKADIS feel)
+
+  const vertices: Vec2[] = [
+    [xOut, -0.2], // slight overlap into back wall for watertight union
+    [xOut, boardDepth],
+    [xBarb, boardDepth + 0.85],
+    [xBarb, boardDepth + 1.55],
+    [xIn + 0.5, boardDepth + 2.65],
+    [xIn, boardDepth + 2.65],
+    [xIn, -0.2],
+  ];
+
+  return new CrossSection(vertices).rotate(180);
+}
+
+export async function square10Clips(
+  chamfer: boolean = false,
+  tolerance: number = 0,
+): Promise<[Manifold, Manifold]> {
+  const clipR = (await square10ClipRCrossSection(tolerance)).extrude(
+    SQUARE10_CLIP_HEIGHT,
+  );
+  const clipL = (await square10ClipRCrossSection(tolerance))
+    .mirror([1, 0])
+    .extrude(SQUARE10_CLIP_HEIGHT);
+
+  if (!chamfer) {
+    return [clipR, clipL];
+  }
+
+  const n: Vec3 = [0, 1, 1];
+  return [clipR.trimByPlane(n, 0), clipL.trimByPlane(n, 0)];
+}
+
+// 10x10mm square-hole pegboard downward hanging hook (挂扣式, 1.5mm board thickness):
+// Total height 9.0mm < 10.0mm square hole so multi-hook accessories insert straight horizontally.
+export async function square10HangingHook(
+  tolerance: number = 0,
+): Promise<Manifold> {
+  const { CrossSection } = await ManifoldModule.get();
+  const dt = Math.max(-0.25, Math.min(0.25, tolerance));
+  const hookWidth = 9.4 + 2 * dt; // 9.4mm inside 10.0mm square hole
+  const boardClearance = 1.75 - dt * 0.5; // clears 1.5mm painted steel plate
+  const tongueThick = 2.8;
+  const neckHeight = 4.5;
+  const dropDepth = SQUARE10_HANG_HOOK_HEIGHT - neckHeight; // 4.5mm catch behind board
+
+  const yBack = -boardClearance;
+  const yTip = -(boardClearance + tongueThick);
+
+  const pts: Vec2[] = [
+    [0.2, dropDepth],
+    [0.2, SQUARE10_HANG_HOOK_HEIGHT],
+    [yTip + 1.2, SQUARE10_HANG_HOOK_HEIGHT],
+    [yTip, SQUARE10_HANG_HOOK_HEIGHT - 1.2],
+    [yTip, 1.0],
+    [yTip + 1.0, 0],
+    [yBack, 0],
+    [yBack, dropDepth],
+  ];
+
+  return extrudeSideProfile(new CrossSection(pts), hookWidth);
+}
+
+// Attach pegboard mounts (snap-fit clips OR hanging hooks) for SKADIS (40mm/5mm) or Square 10x10 (38mm/1.5mm)
 async function attachClips(
   body: Manifold,
   backY: number,
@@ -194,17 +275,25 @@ async function attachClips(
   height: number,
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
-  const padding = 5; /* mm */
+  const isSq10 = boardStandard === "square10";
+  const padding = isSq10 ? 6 : 5; /* mm */
   const W = Math.max(0, flatBackWidth - 2 * padding);
-  const gw = 40; // (horizontal) gap between mount origins
+  const gw = isSq10 ? SQUARE10_GRID_PITCH : SKADIS_GRID_PITCH;
   const N = Math.max(1, Math.floor(W / gw + 1));
   const M = N - 1;
   const dx = ((-1 * M) / 2) * gw;
 
-  const mountH = mountType === "hook" ? HANG_HOOK_HEIGHT : CLIP_HEIGHT;
+  const mountH = isSq10
+    ? mountType === "hook"
+      ? SQUARE10_HANG_HOOK_HEIGHT
+      : SQUARE10_CLIP_HEIGHT
+    : mountType === "hook"
+      ? HANG_HOOK_HEIGHT
+      : CLIP_HEIGHT;
   const H = Math.max(0, height - mountH);
-  const gh = 40; // (vertical) gap between mount origins
+  const gh = gw;
   const NV = Math.max(1, Math.floor(H / gh + 1));
   const totalSpan = (NV - 1) * gh + mountH;
   let dz = Math.max(0, (height - totalSpan) / 2);
@@ -218,12 +307,16 @@ async function attachClips(
     for (let j = 0; j < NV; j++) {
       const zPos = dz + j * gh;
       if (mountType === "hook") {
-        const hk = await hangingHook(clipTolerance);
+        const hk = isSq10
+          ? await square10HangingHook(clipTolerance)
+          : await hangingHook(clipTolerance);
         res = res.add(hk.translate(i * gw + dx, backY, zPos));
       } else {
         // Chamfer underside whenever the clip does not sit directly on the z=0 build plate
         const chamfer = zPos > 0.05;
-        const [clipL, clipR] = await clips(chamfer, clipTolerance);
+        const [clipL, clipR] = isSq10
+          ? await square10Clips(chamfer, clipTolerance)
+          : await clips(chamfer, clipTolerance);
         res = res.add(clipL.translate(i * gw + dx, backY, zPos));
         res = res.add(clipR.translate(i * gw + dx, backY, zPos));
       }
@@ -271,6 +364,7 @@ export async function box(
   dividers: number = 0,
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -295,10 +389,11 @@ export async function box(
     height,
     clipTolerance,
     mountType,
+    boardStandard,
   );
 }
 
-// 2. Cylinder / Ring Holder (smooth tangent-bridged flat back for SKADIS clips)
+// 2. Cylinder / Ring Holder (smooth tangent-bridged flat back for pegboard mounts)
 export async function cylinderHolder(
   height: number,
   outerDiameter: number,
@@ -307,6 +402,7 @@ export async function cylinderHolder(
   openBottom: boolean = false,
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   const safeWall = Math.max(0.8, wall);
@@ -315,14 +411,16 @@ export async function cylinderHolder(
   const effectiveOuterDia = 2 * outerR;
   const safeHeight = Math.max(CLIP_HEIGHT, height);
 
+  const pitch =
+    boardStandard === "square10" ? SQUARE10_GRID_PITCH : SKADIS_GRID_PITCH;
   const clipCols = Math.max(
     1,
-    Math.floor((effectiveOuterDia * 0.7 - 10) / 40 + 1),
+    Math.floor((effectiveOuterDia * 0.7 - 10) / pitch + 1),
   );
   const backPlateWidth =
     clipCols > 1
-      ? (clipCols - 1) * 40 + 14
-      : Math.min(18, Math.max(10, effectiveOuterDia * 0.6));
+      ? (clipCols - 1) * pitch + 16
+      : Math.min(20, Math.max(12, effectiveOuterDia * 0.6));
   const barThickness = Math.max(safeWall + 1, 3);
 
   const outerCircle = CrossSection.circle(outerR, 64);
@@ -350,6 +448,7 @@ export async function cylinderHolder(
     safeHeight,
     clipTolerance,
     mountType,
+    boardStandard,
   );
 }
 
@@ -365,6 +464,7 @@ export async function cradleHolder(
   slotPercent: number = 60,
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
   let res = await base(height, width, depth, radius, wall, bottom, openBottom);
@@ -390,6 +490,7 @@ export async function cradleHolder(
     height,
     clipTolerance,
     mountType,
+    boardStandard,
   );
 }
 
@@ -440,6 +541,7 @@ export async function shelfBracket(
   cornerStyle: CornerStyle = "square",
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -512,7 +614,15 @@ export async function shelfBracket(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height, clipTolerance, mountType);
+  return attachClips(
+    body,
+    backY,
+    effectiveW,
+    height,
+    clipTolerance,
+    mountType,
+    boardStandard,
+  );
 }
 
 // Helper: Extrude a 2D (y, z) side profile along X centered at x = 0
@@ -534,6 +644,7 @@ export async function pegHook(
   hookStyle: HookStyle = "j-hook",
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
 
@@ -578,6 +689,7 @@ export async function pegHook(
       height,
       clipTolerance,
       mountType,
+      boardStandard,
     );
   }
 
@@ -655,6 +767,7 @@ export async function pegHook(
       height,
       clipTolerance,
       mountType,
+      boardStandard,
     );
   }
 
@@ -724,6 +837,7 @@ export async function pegHook(
       height,
       clipTolerance,
       mountType,
+      boardStandard,
     );
   }
 
@@ -743,6 +857,7 @@ export async function pegHook(
     height,
     clipTolerance,
     mountType,
+    boardStandard,
   );
 }
 
@@ -756,6 +871,7 @@ export async function toolRack(
   holeDiameter: number,
   clipTolerance: number = 0,
   mountType: MountType = "clip",
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection, Manifold } = await ManifoldModule.get();
 
@@ -810,57 +926,86 @@ export async function toolRack(
     }
   }
 
-  return attachClips(body, backY, effectiveW, height, clipTolerance, mountType);
+  return attachClips(
+    body,
+    backY,
+    effectiveW,
+    height,
+    clipTolerance,
+    mountType,
+    boardStandard,
+  );
 }
 
-// 7. IKEA SKADIS Pegboard / 洞洞板本体 (fixed 5mm official IKEA thickness, lies flat on Z=0)
+// 7. Pegboard / 洞洞板本体 (SKADIS 5mm staggered 5x15mm slots OR Square 10x10 1.5mm regular 38mm grid)
 export const SKADIS_BOARD_THICKNESS = 5;
+export const SQUARE10_BOARD_THICKNESS = 1.5;
 
 export async function skadisBoard(
   boardWidth: number,
   boardHeight: number,
   cornerRadius: number = 8,
   mountHoles: boolean = true,
+  boardStandard: BoardStandard = "skadis",
 ): Promise<Manifold> {
   const { CrossSection } = await ManifoldModule.get();
 
   const W = Math.max(60, boardWidth);
   const H = Math.max(60, boardHeight);
-  const T = SKADIS_BOARD_THICKNESS;
+  const isSq10 = boardStandard === "square10";
+  const T = isSq10 ? SQUARE10_BOARD_THICKNESS : SKADIS_BOARD_THICKNESS;
 
   let plateCS = await roundedRectangle([W, H], cornerRadius);
 
-  // Standard IKEA SKADIS stadium slot: 5mm wide x 15mm tall
-  const slotR = 2.5;
-  const slotHalfStraight = 5; // center-to-center = 10mm, total height = 15mm
-  const slotTemplate = CrossSection.hull([
-    CrossSection.circle(slotR, 24).translate([0, -slotHalfStraight]),
-    CrossSection.circle(slotR, 24).translate([0, slotHalfStraight]),
-  ]);
-
-  // Standard IKEA SKADIS staggered grid: 40mm pitch in-row, 20mm vertical step with +20mm X offset on odd rows
-  const marginX = 18;
-  const marginY = 20;
-  const nRows = Math.max(1, Math.floor((H - 2 * marginY) / 20) + 1);
-  const yStart = -((nRows - 1) * 20) / 2;
-
   const cutouts: CrossSection[] = [];
-  for (let r = 0; r < nRows; r++) {
-    const ry = yStart + r * 20;
-    const shifted = r % 2 === 1;
-    const maxAbsX = W / 2 - marginX;
-    if (shifted) {
-      for (let x = 20; x <= maxAbsX + 0.01; x += 40) {
-        cutouts.push(slotTemplate.translate([x, ry]));
-        cutouts.push(slotTemplate.translate([-x, ry]));
+  if (isSq10) {
+    // 10x10mm square holes, 38mm center-to-center pitch (28mm edge-to-edge), regular grid
+    const holeTemplate = CrossSection.square([10, 10], true);
+    const margin = 16;
+    const pitch = SQUARE10_GRID_PITCH;
+    const nCols = Math.max(1, Math.floor((W - 2 * margin) / pitch) + 1);
+    const nRows = Math.max(1, Math.floor((H - 2 * margin) / pitch) + 1);
+    const xStart = -((nCols - 1) * pitch) / 2;
+    const yStart = -((nRows - 1) * pitch) / 2;
+    for (let c = 0; c < nCols; c++) {
+      for (let r = 0; r < nRows; r++) {
+        cutouts.push(
+          holeTemplate.translate([xStart + c * pitch, yStart + r * pitch]),
+        );
       }
-    } else {
-      if (maxAbsX >= 0) {
-        cutouts.push(slotTemplate.translate([0, ry]));
-      }
-      for (let x = 40; x <= maxAbsX + 0.01; x += 40) {
-        cutouts.push(slotTemplate.translate([x, ry]));
-        cutouts.push(slotTemplate.translate([-x, ry]));
+    }
+  } else {
+    // Standard IKEA SKADIS stadium slot: 5mm wide x 15mm tall
+    const slotR = 2.5;
+    const slotHalfStraight = 5; // center-to-center = 10mm, total height = 15mm
+    const slotTemplate = CrossSection.hull([
+      CrossSection.circle(slotR, 24).translate([0, -slotHalfStraight]),
+      CrossSection.circle(slotR, 24).translate([0, slotHalfStraight]),
+    ]);
+
+    // Standard IKEA SKADIS staggered grid: 40mm pitch in-row, 20mm vertical step with +20mm X offset on odd rows
+    const marginX = 18;
+    const marginY = 20;
+    const nRows = Math.max(1, Math.floor((H - 2 * marginY) / 20) + 1);
+    const yStart = -((nRows - 1) * 20) / 2;
+
+    for (let r = 0; r < nRows; r++) {
+      const ry = yStart + r * 20;
+      const shifted = r % 2 === 1;
+      const maxAbsX = W / 2 - marginX;
+      if (shifted) {
+        for (let x = 20; x <= maxAbsX + 0.01; x += 40) {
+          cutouts.push(slotTemplate.translate([x, ry]));
+          cutouts.push(slotTemplate.translate([-x, ry]));
+        }
+      } else {
+        if (maxAbsX >= 0) {
+          cutouts.push(slotTemplate.translate([0, ry]));
+        }
+        for (let x = 40; x <= maxAbsX + 0.01; x += 40) {
+          cutouts.push(slotTemplate.translate([x, ry]));
+          cutouts.push(slotTemplate.translate([-x, ry]));
+        }
       }
     }
   }
@@ -899,6 +1044,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.dividers,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "cylinder":
       return cylinderHolder(
@@ -909,6 +1055,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.openBottom,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "cradle":
       return cradleHolder(
@@ -922,6 +1069,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.slotPercent,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "bracket":
       return shelfBracket(
@@ -934,6 +1082,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.cornerStyle,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "hook":
       return pegHook(
@@ -946,6 +1095,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.hookStyle,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "rack":
       return toolRack(
@@ -957,6 +1107,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.holeDiameter,
         params.clipTolerance,
         params.mountType,
+        params.boardStandard,
       );
     case "board":
       return skadisBoard(
@@ -964,6 +1115,7 @@ export async function buildModel(params: ModelParams): Promise<Manifold> {
         params.depth,
         params.radius,
         params.boardMountHoles,
+        params.boardStandard,
       );
   }
 }

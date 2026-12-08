@@ -30,7 +30,7 @@ Design and export ready-to-slice **`.3MF`** and **`.STL`** accessories for IKEA 
 
 | Shape | Best For | Customizable Parameters |
 | :--- | :--- | :--- |
-| **Pegboard** | Custom-sized 3D-printable IKEA SKÅDIS pegboard (exact 40mm staggered grid, 5×15mm stadium slots, fixed 5mm official IKEA thickness) | Board width (60–300mm), board height (60–300mm), 4 corner M4 mounting holes toggle |
+| **Pegboard** | Custom-sized 3D-printable pegboard supporting **IKEA SKÅDIS** (40mm staggered 5×15mm slots, 5mm thick) and **Square 10×10** (38mm pitch / 28mm gap, 10×10mm square holes, 1.5mm thick) | Board standard, board width (60–300mm), board height (60–300mm), 4 corner M4 mounting holes toggle |
 | **Box** | Parts bins, desk organizers, tall tool cups | Levels, inner width, inner depth, internal dividers (0–4), open bottom |
 | **Cylinder / Ring** | Pen cups, spray cans, bottles, ring holders | Continuous height (12–200mm with auto-centered clips), inner diameter (6–300mm), wall thickness (1–15mm in 0.5mm steps while preserving inner Ø), open bottom |
 | **U-Cradle** | Phones, power banks, remotes, routers, controllers | Levels, inner width, inner depth, front slot width (25–100%), open bottom (cable pass-through) |
@@ -39,7 +39,8 @@ Design and export ready-to-slice **`.3MF`** and **`.STL`** accessories for IKEA 
 | **Tool Rack** | Screwdrivers, brushes, hex keys, drill bits | Levels, width, depth, hole count (1–8), hole diameter (6–35mm) with bidirectional fit constraints |
 
 ### 2. Built for Real-World 3D Printing
-* **Dual Mount Modes (Snap Clip / Hang Hook)**: Every accessory supports switching between **Snap Clip** (tight, 45° support-free underside chamfer) and **Hang Hook** (classic IKEA SKÅDIS drop-in hanging hook sized for 5mm boards & 5×15mm slots for quick tool-free swapping).
+* **Dual Pegboard Standards (IKEA SKÅDIS 5mm & Square 10×10 1.5mm)**: Switch all 7 models between **IKEA SKÅDIS** (5×15mm slots, 40mm pitch, 5mm board) and **10×10mm Square-Hole Metal Pegboards** (10×10mm holes, 38mm center pitch / 28mm edge gap, 1.5mm sheet) with automatic grid pitch & board-thickness clearance adaptation.
+* **Dual Mount Modes (Snap Clip / Hang Hook)**: Every accessory supports switching between **Snap Clip** (tight, 45° support-free underside chamfer) and **Hang Hook** (drop-in hanging hook for quick tool-free swapping).
 * **Auto-Centered Grid Alignment**: Clips and hooks center automatically horizontally & vertically on the 40mm SKÅDIS grid.
 * **Mount Fit Tolerance Tuning**: Expand **Advanced Print Settings** to fine-tune mount fit from `-0.20mm` (looser) to `+0.20mm` (tighter) in `0.05mm` increments for your specific printer and filament.
 * **Dual 3MF & STL Export**: Instant binary STL and 3MF export directly from the browser.
