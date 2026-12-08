@@ -691,23 +691,67 @@ footer {
   stroke-width: 0.2em;
 }
 
-/* Advanced settings collapsible */
-.advanced-section {
-  border-top: 1px solid #dddddd;
-  padding-top: 0.8em;
-  margin-top: 0.2em;
+/* Collapsible Board & Mount section (Plan 1: summary-badge details in native manual style) */
+.mount-config-section {
+  border: 1.5px solid black;
+  padding: 0.55em 0.8em;
+  background: white;
 }
 
-.advanced-section summary {
-  font-size: 0.9em;
-  font-weight: 600;
+.mount-config-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
   cursor: pointer;
   user-select: none;
-  margin-bottom: 0.8em;
+  list-style: none;
+}
+
+.mount-config-summary::-webkit-details-marker {
+  display: none;
+}
+
+.mount-config-title {
+  font-size: 0.9em;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.mount-config-title::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 0.95em;
+  transition: transform 0.14s ease;
+}
+
+.mount-config-section[open] .mount-config-title::before {
+  transform: rotate(90deg);
+}
+
+.mount-config-badge {
+  font-size: 0.82em;
+  color: #444444;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mount-config-body {
+  border-top: 1px dashed #cccccc;
+  margin-top: 0.65em;
+  padding-top: 0.75em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9em;
 }
 
 .advanced-hint {
-  margin: 0.4em 0 0 0;
+  margin: -0.35em 0 0 0;
   font-size: 0.8em;
   color: #555555;
 }
